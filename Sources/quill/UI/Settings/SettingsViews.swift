@@ -127,6 +127,10 @@ struct MeetingsSettingsView: View {
                     Text("Remember speaker voices")
                     Text("Learns verified speaker voices locally and recognizes them in later recordings.")
                 }
+                Toggle(isOn: $model.sharedMicrophone) {
+                    Text("Shared microphone")
+                    Text("Several people speak into this Mac's microphone. Quill separates their voices instead of naming them all after you. Applies to new recordings.")
+                }
             }
         }
         .formStyle(.grouped)

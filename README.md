@@ -475,8 +475,12 @@ wrong caption language may prevent that match. Quill no longer enables captions
 by default. Set `auto_meeting_captions` to `true` to restore that behavior.
 
 Your microphone uses the configured local name, captured in session metadata
-at recording time. For several people sharing your microphone, set
-`shared_microphone` to `true` to separate those voices too.
+at recording time. For several people sharing your microphone, turn on
+**Shared microphone** in **Meetings → Speakers** (it writes `shared_microphone`
+in the configuration file). Quill then separates those voices too and does not
+name them after you, from a local tile, by microphone majority or by roster
+elimination. Each recording keeps the setting it started with; changing it does
+not relabel existing recordings.
 
 Optional configuration in `~/.config/quill/config.json`:
 

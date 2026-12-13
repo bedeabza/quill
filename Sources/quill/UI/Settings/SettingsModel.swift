@@ -71,6 +71,19 @@ final class SettingsModel {
         }
     }
 
+    /// Several people speak into this Mac's microphone. Each recording keeps
+    /// the value it started with.
+    var sharedMicrophone: Bool {
+        get { storedSharedMicrophone }
+        set {
+            guard newValue != storedSharedMicrophone else { return }
+            do { try Config.setSharedMicrophone(newValue) }
+            catch { message = "Could not save the shared microphone setting: \(error)"; storedSharedMicrophone = storedSharedMicrophone; return }
+            storedSharedMicrophone = newValue
+            message = nil
+        }
+    }
+
     /// Automatic meeting recording; follows `AppState.detectionEnabled`.
     var automaticMeetingRecording: Bool {
         get { appState.detectionEnabled }
@@ -81,6 +94,7 @@ final class SettingsModel {
     private var storedCleanup: PostProcessingMode = .off
     private var storedTitleMode: PostProcessingMode = .off
     private var storedVoiceMemory = true
+    private var storedSharedMicrophone = false
     @ObservationIgnored private let appState: AppState
     @ObservationIgnored private let keyStore: ElevenLabsKeyStore
 
@@ -97,6 +111,7 @@ final class SettingsModel {
         storedCleanup = Config.postProcessing().mode
         storedTitleMode = Config.recordingTitleMode()
         storedVoiceMemory = Config.voiceMemoryEnabled()
+        storedSharedMicrophone = Config.sharedMicrophone()
         keyState = Self.keyState(keyStore.checkAccess())
     }
 

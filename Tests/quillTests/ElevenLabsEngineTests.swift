@@ -226,4 +226,22 @@ final class TranscriptionSettingsTests: XCTestCase {
         XCTAssertFalse(Config.setTranscriptionEngine(.parakeet, at: file))
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "broken")
     }
+
+    func testSharedMicrophoneSettingKeepsTheExistingKey() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("config.json")
+        XCTAssertFalse(Config.sharedMicrophone(at: file), "Missing config means a personal microphone")
+        try Data(#"{"on_stop":"keep-me","shared_microphone":true}"#.utf8).write(to: file)
+        XCTAssertTrue(Config.sharedMicrophone(at: file))
+        try Config.setSharedMicrophone(false, at: file)
+        XCTAssertFalse(Config.sharedMicrophone(at: file))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(json["on_stop"] as? String, "keep-me")
+        XCTAssertEqual(json["shared_microphone"] as? Bool, false)
+        try Data("broken".utf8).write(to: file)
+        XCTAssertThrowsError(try Config.setSharedMicrophone(true, at: file))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "broken")
+    }
 }

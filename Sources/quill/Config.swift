@@ -48,7 +48,11 @@ enum Config {
         SpeakerAttribution.cleanName(load()?["zoom_local_speaker_name"] as? String) ?? localSpeakerName()
     }
     static func autoMeetingCaptions() -> Bool { load()?["auto_meeting_captions"] as? Bool ?? false }
-    static func sharedMicrophone() -> Bool { load()?["shared_microphone"] as? Bool ?? false }
+    static func sharedMicrophone(at url: URL = path) -> Bool { load(at: url)?["shared_microphone"] as? Bool ?? false }
+
+    static func setSharedMicrophone(_ shared: Bool, at url: URL = path) throws {
+        try update(at: url) { $0["shared_microphone"] = shared }
+    }
     static func localSpeakerName() -> String? {
         SpeakerAttribution.cleanName(load()?["local_speaker_name"] as? String ?? NSFullUserName())
     }
@@ -137,14 +141,14 @@ enum Config {
     /// Parse the config file. A malformed config is reported on stderr rather
     /// than silently ignored — recordings landing in an unexpected place is
     /// worse than a warning.
-    private static func load() -> [String: Any]? {
-        guard FileManager.default.fileExists(atPath: path.path) else { return nil }
+    private static func load(at url: URL = path) -> [String: Any]? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         guard
-            let data = try? Data(contentsOf: path),
+            let data = try? Data(contentsOf: url),
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
             FileHandle.standardError.write(Data(
-                "warning: \(path.path) is not valid JSON — ignoring config\n".utf8
+                "warning: \(url.path) is not valid JSON — ignoring config\n".utf8
             ))
             return nil
         }
