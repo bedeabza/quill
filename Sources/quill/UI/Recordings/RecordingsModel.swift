@@ -44,6 +44,7 @@ final class RecordingsModel {
         didSet {
             guard selection != oldValue else { return }
             regenerateError = nil
+            exportNotice = nil
             editingSpeakerNames = false
             speakerNameEditorCollapsed = false
             speakerNameDrafts = [:]
@@ -142,12 +143,39 @@ final class RecordingsModel {
     var showsCloudOptions: Bool { regenerateEngine == .elevenLabs }
     private(set) var isEnqueuing = false
     private(set) var regenerateError: String?
+    var isExportingHTML = false
+    /// "Exported <file>" after an export of the selected recording.
+    private(set) var exportNotice: String?
+
+    /// The HTML of `entry` as Recordings shows it, built before the save panel
+    /// opens. The selected recording includes unapplied names from the editor;
+    /// another recording is read from its files without them.
+    func htmlExport(for entry: RecordingEntry) async throws -> RecordingHTMLExport.Document {
+        guard entry.hasTranscript else { throw TranscriptionFailure("Transcribe this recording before exporting it.") }
+        let selected = selection == entry.directory
+        var displayed = selected ? transcript : nil
+        if case .turns(let turns) = displayed {
+            displayed = .turns(turns.map { TranscriptTurn(id: $0.id, start: $0.start, end: $0.end, speaker: displayName(for: $0),
+                                                          text: $0.text, speakerID: $0.speakerID) })
+        }
+        let rows = selected ? speakerNames?.rows : nil
+        return try await Task.detached(priority: .userInitiated) {
+            let preview = try displayed ?? RecordingsLibrary.transcript(in: entry.directory, named: entry.hasNamedTranscript)
+            let labels = (rows ?? SpeakerNames.state(in: entry.directory)?.rows ?? []).map { ($0.speaker, $0.label) }
+            return try RecordingHTMLExport.make(entry: entry, preview: preview, labels: Dictionary(labels) { first, _ in first })
+        }.value
+    }
+
+    func didExportHTML(_ destination: URL, for entry: RecordingEntry) {
+        if selection == entry.directory { exportNotice = "Exported \(destination.lastPathComponent)" }
+    }
+
     var selectedStatus: RecordingStatus? { selectedEntry.map { status(of: $0) } }
     /// Detail line for the selected recording: queue progress, failures, or nil.
     var selectedMessage: String? {
         guard let entry = selectedEntry else { return nil }
         if isEnqueuing { return "Adding recording to the queue…" }
-        return regenerateError ?? Self.message(entry, activity: activity[entry.directory], allActivity: activity)
+        return regenerateError ?? Self.message(entry, activity: activity[entry.directory], allActivity: activity) ?? exportNotice
     }
     var canRegenerate: Bool { selectedEntry.map(canRegenerate) ?? false }
     func canRegenerate(_ entry: RecordingEntry) -> Bool {

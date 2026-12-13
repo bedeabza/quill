@@ -192,8 +192,24 @@ folder. The folder menu in the footer browses another recordings folder and
 returns to the default one.
 
 A recording's right-click menu, and the actions menu (…) next to its title in
-the detail pane, hold **Show in Finder**, **Regenerate…** (**Transcribe…** for a
-recording without a transcript) and **Delete…**.
+the detail pane, hold **Show in Finder**, **Export HTML…**, **Regenerate…**
+(**Transcribe…** for a recording without a transcript) and **Delete…**.
+
+**Export HTML…**, also in the toolbar (the share symbol), saves the transcript
+as Recordings shows it to one `.html` file you choose in a save dialog; the
+suggested name is the start time and title, for example
+`2026-11-09_10-00 - Planning.html`. The file holds the title, date and time
+with time zone, the participants, a Speakers bar linking each voice to its
+first turn, and every turn with its timestamp, name and text (a named Scribe
+voice also shows its "Speaker 1" label); a recording
+without a JSON transcript is written as its Markdown text. It uses the named
+copy when Recordings shows one. For the selected recording it includes names
+typed in the editor but not applied, without saving them; any other recording
+uses its saved names. All text is escaped, and the page has no scripts and
+loads no images, fonts or other resources, so it opens offline in any browser
+and prints without the Speakers bar. The export writes only the chosen file:
+the recording's files are not changed, nothing is uploaded and no AI is
+requested. Afterwards the detail pane says **Exported <file name>**.
 **Delete…**, or Delete (⌫) on the selected recording, asks for confirmation naming its title, date and time, then moves the
 whole recording folder to the Trash: audio, transcripts, cached ElevenLabs
 responses and regeneration backups. Nothing is erased permanently; **Put Back**

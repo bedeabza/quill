@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Recordings: a day-grouped list on the left, the selected meeting's
 /// transcript on the right.
@@ -12,6 +13,13 @@ struct RecordingsView: View {
             .navigationTitle("Recordings")
             .searchable(text: $model.query, placement: .toolbar, prompt: "Search titles and people")
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Export HTML…", systemImage: "square.and.arrow.up") {
+                        if let entry = model.selectedEntry { exportHTML(entry, model: model) }
+                    }
+                    .help("Save the displayed transcript, title and speaker names as an HTML file")
+                    .disabled(model.selectedEntry?.hasTranscript != true || model.isExportingHTML)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Show in Finder", systemImage: "folder") {
                         if let entry = model.selectedEntry { model.showInFinder(entry) }
@@ -81,6 +89,8 @@ private struct RecordingActions: View {
 
     var body: some View {
         Button("Show in Finder") { model.showInFinder(entry) }
+        Button("Export HTML…") { exportHTML(entry, model: model) }
+            .disabled(!entry.hasTranscript || model.isExportingHTML)
         Button(entry.hasTranscript ? "Regenerate…" : "Transcribe…") { regenerate(entry) }
             .disabled(!model.canRegenerate(entry))
         if model.selection == entry.directory, model.speakerNames?.rows.isEmpty == false {
@@ -89,6 +99,43 @@ private struct RecordingActions: View {
         }
         Divider()
         Button("Delete…") { confirmDelete(entry, model: model) }
+    }
+}
+
+/// Saves the recording as Recordings shows it to an HTML file the user picks.
+/// The document is built before the save panel opens, so what is saved does
+/// not change with the selection or background work meanwhile.
+@MainActor func exportHTML(_ entry: RecordingEntry, model: RecordingsModel) {
+    guard entry.hasTranscript, !model.isExportingHTML else { return }
+    model.isExportingHTML = true
+    Task {
+        defer { model.isExportingHTML = false }
+        do {
+            let document = try await model.htmlExport(for: entry)
+            let panel = NSSavePanel()
+            panel.title = "Export as HTML"
+            panel.prompt = "Export"
+            panel.message = "Saves the displayed title, transcript and speaker names, including names not applied yet. "
+                + "The recording’s files are not changed."
+            panel.allowedContentTypes = [.html]
+            panel.allowsOtherFileTypes = false
+            panel.canCreateDirectories = true
+            panel.isExtensionHidden = false
+            panel.nameFieldStringValue = document.suggestedFilename
+            // A right-click does not activate Quill, so there may be no key window yet.
+            NSApp.activate(ignoringOtherApps: true)
+            let window = NSApp.keyWindow ?? NSApp.windows.first { $0.windowController is QuillWindowController && $0.isVisible }
+            let response: NSApplication.ModalResponse
+            if let window { response = await panel.beginSheetModal(for: window) } else { response = panel.runModal() }
+            guard response == .OK, let destination = panel.url else { return }
+            try await Task.detached(priority: .userInitiated) { try document.write(to: destination) }.value
+            model.didExportHTML(destination, for: entry)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t Export “\(entry.title)”"
+            alert.informativeText = (error as? TranscriptionFailure)?.description ?? error.localizedDescription
+            if let window = NSApp.keyWindow { _ = await alert.beginSheetModal(for: window) } else { alert.runModal() }
+        }
     }
 }
 
