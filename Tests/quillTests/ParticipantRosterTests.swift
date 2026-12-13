@@ -159,6 +159,32 @@ final class ParticipantRosterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("transcript.json").path))
     }
 
+    func testSameNameMergesAcrossLocalFlagWhenRecordingAndDecoding() throws {
+        var result = ParticipantRoster(audio_started_at: 1000)
+        result.observe(SpeakerObservation(observed_at: 1004, meeting_id: "meet", names: [], source: "meeting_tile",
+            participants: [.init(name: "Ana  Pop", is_local: true)]), localName: "Dragos")
+        result.observe(observation(2, names: ["ana pop"]), localName: "Dragos")
+        result.observe(observation(8, names: ["ANA POP"]), localName: "Dragos")
+        XCTAssertEqual(result.participants.count, 1)
+        XCTAssertEqual(result.participants[0].name, "Ana  Pop")
+        XCTAssertTrue(result.participants[0].is_local)
+        XCTAssertEqual(result.participants[0].first_seen, 1002)
+        XCTAssertEqual(result.participants[0].last_seen, 1008)
+        XCTAssertEqual(result.participants[0].sources, ["meeting_tile", "meeting_roster"])
+
+        // Rosters saved before the merge read as one entry; the file is not rewritten.
+        let saved = #"{"audio_started_at":1000,"intervals":[],"participants":["#
+            + #"{"name":"Marian","is_local":false,"first_seen":1010,"last_seen":1020,"sources":["meeting_roster"]},"#
+            + #"{"name":"Dragos","is_local":true,"first_seen":1000,"last_seen":1000,"sources":["meeting_roster"]},"#
+            + #"{"name":" marian ","is_local":true,"first_seen":1005,"last_seen":1030,"sources":["meeting_tile"]}]}"#
+        let roster = try JSONDecoder().decode(ParticipantRoster.self, from: Data(saved.utf8))
+        XCTAssertEqual(roster.participants.map(\.name), ["Marian", "Dragos"])
+        XCTAssertEqual(roster.participants[0].is_local, true)
+        XCTAssertEqual(roster.participants[0].first_seen, 1005)
+        XCTAssertEqual(roster.participants[0].last_seen, 1030)
+        XCTAssertEqual(roster.participants[0].sources, ["meeting_roster", "meeting_tile"])
+    }
+
     func testDuplicateNamesCannotSatisfyParticipantCount() {
         var result = ParticipantRoster(audio_started_at: 1000)
         result.observe(observation(0, names: ["Mihai", "MIHAI"], count: 3), localName: "Dragos")

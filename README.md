@@ -351,6 +351,10 @@ Clock-like text such as a call timer (`--:--`, `54:11`, `01:07:30`) is never a n
 and Teams' call control bar never contributes participant names. Older
 recordings that saved Teams timer ticks as participants are shown without them;
 their `participants.json` is not rewritten.
+A name is listed once: entries whose names differ only in letter case or spacing
+are one participant, even when the meeting UI marked one as you and another as
+remote. This applies while recording and when reading saved rosters, which are
+not rewritten.
 The transcript and archive list participants before the spoken transcript, and the
 coding harness receives that roster plus verified speaker assignments.
 
