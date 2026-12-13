@@ -10,10 +10,13 @@ participant aliases or `speaker-identities.json`.
   the displayed name. Consecutive segments merge into one turn only when both
   the speaker ID and the displayed name match, so two voices named "Alex" stay
   separate turns. Navigation and colours key on `speakerID ?? speaker`.
-- A fixed **Speakers** bar sits above the transcript's scroll view: one chip per
+- A **Speakers** bar sits under the header and banner, as the first thing of
+  the transcript's section, and pins to the top while the transcript scrolls
+  (the title stays first, as before this change): one chip per
   voice in order of first appearance, with its colour dot and name, prefixed by
   its "Speaker N" label when it is a Scribe voice of the name editor and the
-  name differs. Clicking a chip scrolls that voice's next turn to the top and
+  name differs. Clicking a chip scrolls that voice's next turn just below the
+  pinned bar and
   tints it in the voice's colour; the first click goes to its first turn, and
   after its last turn the next click returns to the first. Each voice has its
   own cursor (`SpeakerTurnNavigation`), so alternating between chips does not
@@ -21,7 +24,7 @@ participant aliases or `speaker-identities.json`.
   keeps its cursor and colour. Selecting another recording resets all cursors.
   A chip click stops the playback follow, like scrolling by hand. Chips that do
   not fit scroll sideways.
-- The name editor opens under the chips, outside the transcript scroll view;
+- The name editor opens under the chips and scrolls away with the transcript;
   with many voices its rows scroll inside it (at most 180 points high). Each
   row is "Speaker N is", a text field and a menu with the recording's
   participants and **Unknown**. A typed name need not be a participant. The
@@ -68,6 +71,14 @@ participant aliases or `speaker-identities.json`.
   sidebar row stayed visible, the transcript scroll view kept at least 100
   points, and the window's minimum size was 900×652, the same as before this
   change.
+
+- Throwaway render after moving the bar back under the header (deleted): a
+  60-turn, three-voice Scribe recording in an off-screen 1100×720 window. At
+  the top the title, date and banner come first, then the Speakers bar, the
+  editor and the transcript. After hiding the editor and clicking the second
+  voice's chip five times, its fifth turn (00:01:05) sat just below the pinned
+  bar, tinted, with the bar still at the top; reopening the editor kept the bar
+  pinned.
 
 ## Needs live validation
 

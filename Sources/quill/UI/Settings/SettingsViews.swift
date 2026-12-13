@@ -129,7 +129,7 @@ struct MeetingsSettingsView: View {
                 }
                 Toggle(isOn: $model.sharedMicrophone) {
                     Text("Shared microphone")
-                    Text("Several people speak into this Mac's microphone. Quill separates their voices instead of naming them all after you. Applies to new recordings.")
+                    Text("Several people speak into this Mac’s microphone. Quill separates their voices instead of naming them all after you. Applies to new recordings.")
                 }
             }
         }

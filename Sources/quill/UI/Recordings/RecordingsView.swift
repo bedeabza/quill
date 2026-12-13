@@ -350,84 +350,82 @@ private struct RecordingDetail: View {
     @FocusState private var transcriptFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if case .turns = model.transcript {
-                speakerBar
-            } else if model.showsSpeakerNames {
-                speakerBar
-            }
-            ScrollViewReader { proxy in
-                scroll
-                    .onChange(of: model.player.activeTurn) { _, turn in
+        ScrollViewReader { proxy in
+            scroll
+                .onChange(of: model.player.activeTurn) { _, turn in
                     guard following, let turn, !visibleTurns.contains(turn) else { return }
                     withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) }
                 }
-                    .onChange(of: model.speakerTurnRequest) {
-                        guard let target = model.speakerTurnTarget else { return }
-                        following = false
-                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }
-                    }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if model.player.directory == entry.directory {
-                            PlayerBar(player: model.player, following: following) {
-                                following = true
-                                if let turn = model.player.activeTurn { withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) } }
-                            }
+                .onChange(of: model.speakerTurnRequest) {
+                    guard let target = model.speakerTurnTarget else { return }
+                    following = false
+                    // Below the pinned Speakers bar.
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.2)) }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if model.player.directory == entry.directory {
+                        PlayerBar(player: model.player, following: following) {
+                            following = true
+                            if let turn = model.player.activeTurn { withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) } }
                         }
                     }
-            }
-            // Without this the lazy transcript's full height can become a
-            // minimum height of the window's split view.
-            .frame(minHeight: 0, maxHeight: .infinity)
+                }
         }
         .onChange(of: entry.directory) { visibleTurns = []; following = true }
     }
 
-    /// The voices above the scrolling transcript, so they stay in place: a
-    /// click goes to that voice's next turn. The name editor opens below them.
+    private var showsSpeakerBar: Bool {
+        if case .turns = model.transcript { return true }
+        return model.showsSpeakerNames
+    }
+
+    /// The voices under the header. It pins to the top while the transcript
+    /// scrolls, so a chip can be clicked again for that voice's next turn.
     private var speakerBar: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Speakers")
-                        .font(.headline)
-                    Spacer(minLength: 8)
-                    if model.speakerNames?.rows.isEmpty == false {
-                        Button(model.showsSpeakerNames ? "Hide Name Editor" : "Edit Names") {
-                            if model.showsSpeakerNames { model.speakerNameEditorCollapsed = true } else { model.openSpeakerNameEditor() }
-                        }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
-                        .disabled(model.isApplyingSpeakerNames)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Speakers")
+                    .font(.headline)
+                Spacer(minLength: 8)
+                if model.speakerNames?.rows.isEmpty == false {
+                    Button(model.showsSpeakerNames ? "Hide Name Editor" : "Edit Names") {
+                        if model.showsSpeakerNames { model.speakerNameEditorCollapsed = true } else { model.openSpeakerNameEditor() }
                     }
-                }
-                if case .turns(let turns) = model.transcript {
-                    SpeakerChips(model: model, turns: turns, colors: turnColors)
-                }
-                if model.showsSpeakerNames, let state = model.speakerNames {
-                    SpeakerNamesForm(model: model, state: state, colors: turnColors)
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .disabled(model.isApplyingSpeakerNames)
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
+            if case .turns(let turns) = model.transcript {
+                SpeakerChips(model: model, turns: turns, colors: turnColors)
+            }
         }
+        .padding(.vertical, 10)
+        // Wide enough to cover a highlighted turn, which reaches into the margin.
+        .background { Rectangle().fill(.background).padding(.horizontal, -28) }
     }
 
     private var scroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 header
                     .padding(.bottom, 18)
                 if let banner {
                     banner.padding(.bottom, 18)
                 }
-                transcriptBar
-                    .padding(.bottom, 14)
-                transcript
+                Section {
+                    if model.showsSpeakerNames, let state = model.speakerNames {
+                        SpeakerNamesForm(model: model, state: state, colors: turnColors)
+                            .padding(.top, 4)
+                            .padding(.bottom, 18)
+                    }
+                    transcriptBar
+                        .padding(.top, showsSpeakerBar ? 8 : 0)
+                        .padding(.bottom, 14)
+                    transcript
+                } header: {
+                    if showsSpeakerBar { speakerBar }
+                }
             }
             .padding(.horizontal, 28)
             .padding(.top, 22)

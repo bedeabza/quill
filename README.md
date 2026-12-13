@@ -139,7 +139,8 @@ otherwise the original transcript with its anonymous labels (Speaker 1,
 Speaker 2…). Consecutive segments form one turn only when they are the same
 voice with the same name; two voices that share a name stay separate turns.
 
-Above the scrolling transcript, a fixed **Speakers** bar shows one chip per
+Under the title, a **Speakers** bar, which stays pinned at the top while the
+transcript scrolls, shows one chip per
 voice in order of first appearance, with that voice's colour and name ("Speaker
 1 · Ana" once a Scribe voice is named). Clicking a chip scrolls to that voice's
 first turn and tints it; each further click goes to its next turn, and after
