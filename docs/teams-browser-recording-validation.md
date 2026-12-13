@@ -27,8 +27,8 @@ background; a fresh joined state allows rejoining to start recording again.
 
 This fixes automatic **recording** while Quill is running with meeting detection
 and Accessibility access enabled. It does not launch a closed Quill app or join
-meetings on the user's behalf. The change is independent of microphone mode PR #4
-and is stacked on the recording-tool base in PR #3.
+meetings on the user's behalf. Cherry-picked from Emil's PR #5 directly onto
+master; it does not depend on the other changes in his PRs #3 and #4.
 
 ## Validation and limits
 
@@ -44,6 +44,9 @@ and is stacked on the recording-tool base in PR #3.
   variants and the user's installed-app permissions still need a real meeting check.
 - The Mac's Command Line Tools lack XCTest; targeted test methods are run against
   production objects with the existing standalone assertion runner, not full XCTest.
+- On master (2026-11-27, after the cherry-pick): `swift build` passed and the full
+  `swift test` suite ran 260 tests with 0 failures (11 skipped), including the 8
+  `TeamsMeetingEvidenceTests`.
 - No browser messages, real meeting details, recordings or credentials are included
   in the regression fixtures.
 
