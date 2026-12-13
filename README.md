@@ -136,17 +136,37 @@ Selecting a recording shows its title with **Generate Title** or **Refresh
 Title**, date and time, participants, and the transcript as speaker turns with
 timestamps. The transcript shows the verified named copy when one exists, and
 otherwise the original transcript with its anonymous labels (Speaker 1,
-Speaker 2…). When a combined ElevenLabs recording has no named copy, or its named copy
-leaves a voice unnamed, a **Speakers** block above the transcript shows one row
-per voice, "Speaker 1 is [name]", listing the recording's participants and
-**Unknown**. Each row is pre-selected with the most likely name and says why:
+Speaker 2…). Consecutive segments form one turn only when they are the same
+voice with the same name; two voices that share a name stay separate turns.
+
+Above the scrolling transcript, a fixed **Speakers** bar shows one chip per
+voice in order of first appearance, with that voice's colour and name ("Speaker
+1 · Ana" once a Scribe voice is named). Clicking a chip scrolls to that voice's
+first turn and tints it; each further click goes to its next turn, and after
+its last turn back to its first. Every voice keeps its own position, and
+renaming a voice keeps its position and colour, because both follow the
+transcript's voice ID rather than the displayed name. Chips that do not fit
+scroll sideways.
+
+When a combined ElevenLabs recording has no named copy, or its named copy
+leaves a voice unnamed, the name editor opens under the chips with one row per
+voice: "Speaker 1 is [name]", a text field and a menu listing the recording's
+participants and **Unknown**. Type any name, including one not in the
+participant list, or choose one from the menu. The chips and the transcript
+show the new name as you type; nothing is saved yet. Each row is pre-selected
+with the most likely name and says why:
 the automatic name, the strongest speaking-tile evidence below the gate, the
 voice heard mostly on your microphone, or the only participant left. No name is
-pre-selected twice. **Apply Names** writes `transcript-named.json` and
+pre-selected twice. **Cancel** discards the edits and the transcript shows the
+saved names again. **Apply Names** writes `transcript-named.json` and
 `transcript-named.md` with `manual` attribution, keeps a replaced named copy
-under `speaker-label-backup-<id>/`, and never edits `transcript.json`.
-**Name Speakers…** in the actions menu reopens the block for a complete named
-copy.
+under `speaker-label-backup-<id>/`, and never edits `transcript.json`. A name
+must be one line of at most 100 characters; words such as "Unknown" or "You"
+are not names, so leave the field empty for Unknown.
+**Edit Names** in the Speakers bar, or **Name Speakers…** in the actions menu,
+reopens the editor for a complete named copy. **Hide Name Editor** closes it to
+give the transcript more room; names not applied yet stay in the transcript
+until you apply or cancel them, or select another recording.
 
 To listen to a passage, hover a turn and click its timestamp (a play symbol
 appears beside it). Playback starts at that turn's start and continues through

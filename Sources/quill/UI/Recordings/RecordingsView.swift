@@ -84,7 +84,7 @@ private struct RecordingActions: View {
         Button(entry.hasTranscript ? "Regenerate…" : "Transcribe…") { regenerate(entry) }
             .disabled(!model.canRegenerate(entry))
         if model.selection == entry.directory, model.speakerNames?.rows.isEmpty == false {
-            Button("Name Speakers…") { model.editingSpeakerNames = true }
+            Button("Name Speakers…") { model.openSpeakerNameEditor() }
                 .disabled(model.showsSpeakerNames)
         }
         Divider()
@@ -303,22 +303,71 @@ private struct RecordingDetail: View {
     @FocusState private var transcriptFocused: Bool
 
     var body: some View {
-        ScrollViewReader { proxy in
-            scroll
-                .onChange(of: model.player.activeTurn) { _, turn in
+        VStack(spacing: 0) {
+            if case .turns = model.transcript {
+                speakerBar
+            } else if model.showsSpeakerNames {
+                speakerBar
+            }
+            ScrollViewReader { proxy in
+                scroll
+                    .onChange(of: model.player.activeTurn) { _, turn in
                     guard following, let turn, !visibleTurns.contains(turn) else { return }
                     withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if model.player.directory == entry.directory {
-                        PlayerBar(player: model.player, following: following) {
-                            following = true
-                            if let turn = model.player.activeTurn { withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) } }
+                    .onChange(of: model.speakerTurnRequest) {
+                        guard let target = model.speakerTurnTarget else { return }
+                        following = false
+                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if model.player.directory == entry.directory {
+                            PlayerBar(player: model.player, following: following) {
+                                following = true
+                                if let turn = model.player.activeTurn { withAnimation { proxy.scrollTo(turn, anchor: UnitPoint(x: 0.5, y: 0.2)) } }
+                            }
                         }
                     }
-                }
+            }
+            // Without this the lazy transcript's full height can become a
+            // minimum height of the window's split view.
+            .frame(minHeight: 0, maxHeight: .infinity)
         }
         .onChange(of: entry.directory) { visibleTurns = []; following = true }
+    }
+
+    /// The voices above the scrolling transcript, so they stay in place: a
+    /// click goes to that voice's next turn. The name editor opens below them.
+    private var speakerBar: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Speakers")
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    if model.speakerNames?.rows.isEmpty == false {
+                        Button(model.showsSpeakerNames ? "Hide Name Editor" : "Edit Names") {
+                            if model.showsSpeakerNames { model.speakerNameEditorCollapsed = true } else { model.openSpeakerNameEditor() }
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .disabled(model.isApplyingSpeakerNames)
+                    }
+                }
+                if case .turns(let turns) = model.transcript {
+                    SpeakerChips(model: model, turns: turns, colors: turnColors)
+                }
+                if model.showsSpeakerNames, let state = model.speakerNames {
+                    SpeakerNamesForm(model: model, state: state, colors: turnColors)
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+        }
     }
 
     private var scroll: some View {
@@ -328,11 +377,6 @@ private struct RecordingDetail: View {
                     .padding(.bottom, 18)
                 if let banner {
                     banner.padding(.bottom, 18)
-                }
-                if model.showsSpeakerNames, let state = model.speakerNames {
-                    SpeakerNamesForm(model: model, state: state, colors: turnColors)
-                        .id(state)
-                        .padding(.bottom, 18)
                 }
                 transcriptBar
                     .padding(.bottom, 14)
@@ -463,13 +507,14 @@ private struct RecordingDetail: View {
             switch model.transcript {
             case .turns(let turns):
                 let colors = RecordingFormat.colors(turns)
+                let target = model.speakerTurnTarget
                 let playable = if case .tracks = model.playback { true } else { false }
                 let active = model.player.directory == entry.directory ? model.player.activeTurn : nil
                 // Lazy, so meetings of several hours scroll smoothly.
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(turns) { turn in
-                        TurnView(turn: turn, color: colors[turn.speaker] ?? .primary, isActive: turn.id == active,
-                                 play: playable ? { play(turn) } : nil)
+                        TurnView(turn: turn, name: model.displayName(for: turn), color: colors[turn.navigationID] ?? .primary,
+                                 isTarget: turn.id == target, isActive: turn.id == active, play: playable ? { play(turn) } : nil)
                             .id(turn.id)
                             .onScrollVisibilityChange(threshold: 0.5) { visible in
                                 if visible { visibleTurns.insert(turn.id) } else { visibleTurns.remove(turn.id) }
@@ -514,56 +559,116 @@ private struct RecordingDetail: View {
     }
 }
 
+/// One chip per voice, in order of first appearance. A click goes to that
+/// voice's next turn, from its first and around again after its last.
+private struct SpeakerChips: View {
+    let model: RecordingsModel
+    let turns: [TranscriptTurn]
+    let colors: [String: Color]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(voices) { turn in chip(turn) }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var voices: [TranscriptTurn] {
+        var seen: Set<String> = []
+        return turns.filter { seen.insert($0.navigationID).inserted }
+    }
+
+    private func chip(_ turn: TranscriptTurn) -> some View {
+        let name = model.displayName(for: turn)
+        // The editor's "Speaker 1" stays beside a name, so voices sharing one stay apart.
+        let label = model.speakerNames?.rows.first { $0.speaker == turn.speakerID }?.label
+        let text = label.map { $0 == name ? name : "\($0) · \(name)" } ?? name
+        return Button { model.nextSpeakerTurn(turn.navigationID) } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(colors[turn.navigationID] ?? .secondary)
+                    .frame(width: 7, height: 7)
+                Text(text)
+                    .lineLimit(1)
+                Image(systemName: "arrow.down")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .font(.callout)
+        .help("Go to \(name)’s next turn")
+        .accessibilityLabel("Next turn by \(text)")
+    }
+}
+
 /// "Speaker 1 is [name]" for each voice of a Scribe transcript, pre-selected
-/// with the most likely name. Apply writes the named copy; the original stays.
+/// with the most likely name. A name can be typed or chosen from the
+/// participants; the transcript shows it at once. Apply writes the named copy;
+/// the original stays.
 private struct SpeakerNamesForm: View {
     let model: RecordingsModel
     let state: SpeakerNames.State
-    /// Transcript colours by displayed speaker, so each row matches its turns.
+    /// Transcript colours by voice, so each row matches its turns.
     let colors: [String: Color]
-    @State private var choices: [String: String?]
-
-    init(model: RecordingsModel, state: SpeakerNames.State, colors: [String: Color]) {
-        self.model = model
-        self.state = state
-        self.colors = colors
-        _choices = State(initialValue: Dictionary(uniqueKeysWithValues: state.rows.map { ($0.speaker, $0.name) }))
-    }
+    @State private var rowsHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Speakers")
-                    .font(.headline)
-                Text(state.rows.contains { $0.reason != nil }
-                     ? "Check the suggested names, then apply them to a named copy of the transcript."
-                     : "Choose who each voice is to create a named copy of the transcript.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 6) {
-                ForEach(state.rows, id: \.speaker) { row in
-                    GridRow {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(colors[row.label] ?? row.name.flatMap { colors[$0] } ?? Color.secondary)
-                                .frame(width: 7, height: 7)
-                            Text("\(row.label) is")
+            Text(state.rows.contains { $0.reason != nil }
+                 ? "Check the suggested names, then apply them to a named copy of the transcript."
+                 : "Type or choose who each voice is to create a named copy of the transcript.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            // Many voices scroll here, so the transcript below keeps its room.
+            ScrollView {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 6) {
+                    ForEach(state.rows, id: \.speaker) { row in
+                        GridRow {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(colors[row.speaker] ?? Color.secondary)
+                                    .frame(width: 7, height: 7)
+                                Text("\(row.label) is")
+                            }
+                            .fixedSize()
+                            HStack(spacing: 2) {
+                                TextField("Unknown", text: binding(row))
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(width: 180)
+                                    .accessibilityLabel("Name for \(row.label)")
+                                Menu {
+                                    ForEach(state.names, id: \.self) { name in
+                                        Button(name) { model.setSpeakerName(name, for: row.speaker) }
+                                    }
+                                    Divider()
+                                    Button("Unknown") { model.setSpeakerName("", for: row.speaker) }
+                                } label: {
+                                    Image(systemName: "person.crop.circle")
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+                                .help("Choose a participant for \(row.label)")
+                            }
+                            Text(caption(row))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                        Picker(row.label, selection: binding(row.speaker)) {
-                            ForEach(state.names, id: \.self) { name in Text(name).tag(Optional(name)) }
-                            Divider()
-                            Text("Unknown").tag(String?.none)
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        Text(caption(row))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
                 }
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(rowsHeight, 24), 180))
             HStack(spacing: 8) {
                 if let error = model.speakerNamesError {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -572,12 +677,12 @@ private struct SpeakerNamesForm: View {
                 }
                 Spacer(minLength: 0)
                 if model.isApplyingSpeakerNames { ProgressView().controlSize(.small) }
-                if state.complete {
-                    Button("Cancel") { model.editingSpeakerNames = false }
+                if state.complete || !model.speakerNameDrafts.isEmpty {
+                    Button("Cancel") { model.discardSpeakerNameChanges() }
                         .keyboardShortcut(.cancelAction)
                 }
-                Button("Apply Names") { model.applySpeakerNames(choices) }
-                    .disabled(model.isApplyingSpeakerNames || (!state.complete && choices.values.allSatisfy { $0 == nil }))
+                Button("Apply Names") { model.applySpeakerNameDrafts() }
+                    .disabled(model.isApplyingSpeakerNames || (!state.complete && state.rows.allSatisfy { model.speakerName(for: $0).isEmpty }))
                     .help("Writes a named copy of the transcript. The original transcript is kept unchanged.")
             }
             .controlSize(.small)
@@ -585,23 +690,27 @@ private struct SpeakerNamesForm: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 8))
+        .disabled(model.isApplyingSpeakerNames)
     }
 
-    private func binding(_ speaker: String) -> Binding<String?> {
-        Binding(get: { choices[speaker] ?? nil }, set: { choices[speaker] = $0 })
+    private func binding(_ row: SpeakerNames.Row) -> Binding<String> {
+        Binding(get: { model.speakerName(for: row) }, set: { model.setSpeakerName($0, for: row.speaker) })
     }
 
     /// The reason while the suggestion stands; nothing once the user changes it.
     private func caption(_ row: SpeakerNames.Row) -> String {
-        let current = choices[row.speaker] ?? nil
-        guard current == row.name else { return "" }
+        guard SpeakerAttribution.cleanName(model.speakerName(for: row)) == row.name else { return "" }
         return row.reason ?? ""
     }
 }
 
 private struct TurnView: View {
     let turn: TranscriptTurn
+    /// The displayed name, with an unapplied name from the editor.
+    let name: String
     let color: Color
+    /// The turn a speaker chip went to: tinted in its voice's colour.
+    let isTarget: Bool
     /// Being spoken: highlighted while the player is open.
     let isActive: Bool
     /// nil when the recording has no audio to play.
@@ -613,7 +722,7 @@ private struct TurnView: View {
             timestamp
                 .frame(width: 62, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
-                Text(turn.speaker)
+                Text(name)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(color)
                 Text(turn.text)
@@ -625,7 +734,7 @@ private struct TurnView: View {
         }
         // The highlight takes in the gutter and is drawn outside the layout, so nothing moves.
         .padding(EdgeInsets(top: 6, leading: 22, bottom: 6, trailing: 10))
-        .background(isActive ? Color.accentColor.opacity(0.1) : .clear, in: .rect(cornerRadius: 7))
+        .background(isActive ? Color.accentColor.opacity(0.1) : isTarget ? color.opacity(0.1) : .clear, in: .rect(cornerRadius: 7))
         .padding(EdgeInsets(top: -6, leading: -22, bottom: -6, trailing: -10))
         .onHover { hovering = $0 }
     }
@@ -772,13 +881,13 @@ enum RecordingFormat {
         String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
-    /// A colour per speaker in order of first appearance, so the people in one
-    /// meeting stay distinct.
+    /// A colour per voice (`navigationID`) in order of first appearance, so the
+    /// people in one meeting stay distinct and a renamed voice keeps its colour.
     static func colors(_ turns: [TranscriptTurn]) -> [String: Color] {
         let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .brown]
         var colors: [String: Color] = [:]
-        for turn in turns where colors[turn.speaker] == nil {
-            colors[turn.speaker] = palette[colors.count % palette.count]
+        for turn in turns where colors[turn.navigationID] == nil {
+            colors[turn.navigationID] = palette[colors.count % palette.count]
         }
         return colors
     }

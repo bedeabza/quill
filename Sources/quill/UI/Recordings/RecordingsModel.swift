@@ -45,7 +45,11 @@ final class RecordingsModel {
             guard selection != oldValue else { return }
             regenerateError = nil
             editingSpeakerNames = false
+            speakerNameEditorCollapsed = false
+            speakerNameDrafts = [:]
             speakerNamesError = nil
+            speakerNavigation = SpeakerTurnNavigation()
+            speakerTurnTarget = nil
             player.stop()
             reloadTranscript()
         }
@@ -68,11 +72,66 @@ final class RecordingsModel {
     private(set) var speakerNames: SpeakerNames.State?
     /// Shows the speaker pickers although the named copy names everyone.
     var editingSpeakerNames = false
+    /// Hide Name Editor: the pickers stay hidden, unapplied names stay in the preview.
+    var speakerNameEditorCollapsed = false
     private(set) var speakerNamesError: String?
     private(set) var isApplyingSpeakerNames = false
     var showsSpeakerNames: Bool {
-        guard let state = speakerNames, !state.rows.isEmpty else { return false }
+        guard let state = speakerNames, !state.rows.isEmpty, !speakerNameEditorCollapsed else { return false }
         return !state.complete || editingSpeakerNames
+    }
+    /// Names typed or chosen in the editor and not applied yet, by speaker ID;
+    /// "" is Unknown. The transcript shows them at once; Apply Names saves them.
+    private(set) var speakerNameDrafts: [String: String] = [:]
+
+    /// The editor's current name for `row`: its draft, else the pre-selected name.
+    func speakerName(for row: SpeakerNames.Row) -> String { speakerNameDrafts[row.speaker] ?? row.name ?? "" }
+
+    func setSpeakerName(_ name: String, for speaker: String) {
+        speakerNameDrafts[speaker] = name
+        editingSpeakerNames = true
+    }
+
+    /// The name the transcript shows for `turn`, with any unapplied draft.
+    func displayName(for turn: TranscriptTurn) -> String {
+        guard let id = turn.speakerID, let draft = speakerNameDrafts[id] else { return turn.speaker }
+        return SpeakerAttribution.cleanName(draft) ?? SpeakerNames.label(id)
+    }
+
+    func openSpeakerNameEditor() {
+        speakerNameEditorCollapsed = false
+        editingSpeakerNames = true
+    }
+
+    /// Cancel: drops the drafts, so the transcript shows the saved names again.
+    func discardSpeakerNameChanges() {
+        speakerNameDrafts = [:]
+        editingSpeakerNames = false
+        speakerNamesError = nil
+    }
+
+    /// Apply Names: every row's current name, empty for Unknown, through `applySpeakerNames`.
+    func applySpeakerNameDrafts() {
+        guard let state = speakerNames else { return }
+        let raw = state.rows.map { ($0.speaker, speakerName(for: $0).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard raw.allSatisfy({ $0.1.isEmpty || SpeakerAttribution.cleanName($0.1) != nil }) else {
+            speakerNamesError = "Enter a name of at most 100 characters on one line, or choose Unknown."
+            return
+        }
+        applySpeakerNames(Dictionary(uniqueKeysWithValues: raw.map { ($0.0, SpeakerAttribution.cleanName($0.1)) }))
+    }
+
+    /// The turn the last speaker-chip click went to, and a counter that changes
+    /// with every click so the view scrolls even to the same turn again.
+    private(set) var speakerTurnTarget: Int?
+    private(set) var speakerTurnRequest = 0
+    @ObservationIgnored private var speakerNavigation = SpeakerTurnNavigation()
+
+    /// Goes to the next turn of the voice `navigationID`, wrapping after its last.
+    func nextSpeakerTurn(_ navigationID: String) {
+        guard case .turns(let turns) = transcript, let turn = speakerNavigation.next(navigationID, in: turns) else { return }
+        speakerTurnTarget = turn.id
+        speakerTurnRequest += 1
     }
 
     /// Engine for the next `regenerate()`; does not change the default engine.
@@ -83,7 +142,6 @@ final class RecordingsModel {
     var showsCloudOptions: Bool { regenerateEngine == .elevenLabs }
     private(set) var isEnqueuing = false
     private(set) var regenerateError: String?
-
     var selectedStatus: RecordingStatus? { selectedEntry.map { status(of: $0) } }
     /// Detail line for the selected recording: queue progress, failures, or nil.
     var selectedMessage: String? {
@@ -216,6 +274,7 @@ final class RecordingsModel {
             guard let self else { return }
             self.isApplyingSpeakerNames = false
             switch result {
+            // Applied drafts stay in the preview until the reloaded transcript shows them.
             case .success: if self.selection == entry.directory { self.editingSpeakerNames = false }
             case .failure(let error): self.speakerNamesError = (error as? TranscriptionFailure)?.description ?? error.localizedDescription
             }
@@ -335,6 +394,7 @@ final class RecordingsModel {
                 if case .turns(let turns) = preview, self.player.directory == entry.directory { self.player.turns = turns }
             }
             if self.speakerNames != names { self.speakerNames = names }
+            if !self.editingSpeakerNames, !self.isApplyingSpeakerNames, !self.speakerNameDrafts.isEmpty { self.speakerNameDrafts = [:] }
             if self.microphoneNotice != notice { self.microphoneNotice = notice }
             if self.playback != source { self.playback = source }
         }

@@ -23,6 +23,26 @@ struct TranscriptTurn: Identifiable, Equatable, Sendable {
     let end: Double
     let speaker: String
     let text: String
+    /// The transcript's speaker ID for this voice (`meeting_1`), which a name
+    /// given to it does not change; nil when the preview has none.
+    var speakerID: String? = nil
+    /// What navigation and colours key on: the voice, else its displayed name.
+    var navigationID: String { speakerID ?? speaker }
+}
+
+/// "Next turn" per voice: each voice keeps its own cursor, which starts at its
+/// first turn and wraps after its last. Keyed by `navigationID`, so renaming
+/// a voice keeps its place.
+struct SpeakerTurnNavigation {
+    private var previous: [String: Int] = [:]
+
+    mutating func next(_ voice: String, in turns: [TranscriptTurn]) -> TranscriptTurn? {
+        let matches = turns.filter { $0.navigationID == voice }
+        guard let first = matches.first else { return nil }
+        let next = previous[voice].flatMap { last in matches.first { $0.id > last } } ?? first
+        previous[voice] = next.id
+        return next
+    }
 }
 
 enum TranscriptPreview: Equatable, Sendable {
@@ -102,7 +122,7 @@ enum RecordingsLibrary {
     }
 
     /// Speaker turns from the JSON transcript, consecutive segments of one
-    /// speaker merged; else the markdown text; else why there is nothing.
+    /// voice with the same displayed name merged; else the markdown text; else why there is nothing.
     static func transcript(in directory: URL, named: Bool) throws -> TranscriptPreview {
         let base = named ? "transcript-named" : "transcript"
         let large = TranscriptPreview.empty("This transcript is large. Open its folder to read the complete file.")
@@ -114,11 +134,12 @@ enum RecordingsLibrary {
             for segment in transcript.segments {
                 let speaker = segment.displayName
                 let start = max(0, Double(segment.start_ms) / 1000), end = max(start, Double(segment.end_ms) / 1000)
-                if let last = turns.last, last.speaker == speaker {
+                if let last = turns.last, last.speakerID == segment.speaker, last.speaker == speaker {
                     turns[turns.count - 1] = TranscriptTurn(id: last.id, start: last.start, end: max(last.end, end),
-                                                            speaker: speaker, text: last.text + " " + segment.text)
+                                                            speaker: speaker, text: last.text + " " + segment.text, speakerID: segment.speaker)
                 } else {
-                    turns.append(TranscriptTurn(id: turns.count, start: start, end: end, speaker: speaker, text: segment.text))
+                    turns.append(TranscriptTurn(id: turns.count, start: start, end: end, speaker: speaker, text: segment.text,
+                                                speakerID: segment.speaker))
                 }
             }
             return .turns(turns)
