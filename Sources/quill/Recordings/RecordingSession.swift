@@ -10,6 +10,8 @@ final class RecordingSession {
 
     private let mic = MicRecorder()
     private let system = SystemAudioRecorder()
+    /// Sound on either track, for the long-silence safety net.
+    let sound = SoundActivity()
     private let localSpeakerName = Config.localSpeakerName()
     private let sharedMicrophone = Config.sharedMicrophone()
     private var seenCaptions: Set<String> = []
@@ -90,6 +92,8 @@ final class RecordingSession {
     /// tap is torn down. An input still switching devices is the exception:
     /// the mic starts late, and `microphone_gaps` records any time it missed.
     func start() throws {
+        mic.sound = sound
+        system.sound = sound
         try system.start(writingTo: dir.appendingPathComponent("system.caf"))
         do {
             try mic.start(writingTo: dir.appendingPathComponent("mic.caf"))

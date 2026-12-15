@@ -46,6 +46,8 @@ struct MeetingScan: Sendable {
     var speakerNameWarnings: [String: String] = [:]
     var rosters: [SpeakerObservation] = []
     var appWindows: [AppWindowSummary] = []
+    /// Meetings whose window is missing while their app still runs call audio.
+    var callAudio: Set<String> = []
 }
 
 /// Diagnostics only: how a desktop meeting app's windows read right now.
@@ -432,7 +434,8 @@ actor MeetingScanner {
                     if zoom && !anotherCall {
                         sharing = windows.contains(where: isZoomShareWindow)
                     }
-                    let audio = zoom && !anotherCall && !sharing && AppAudioActivity.isRunning(pid: app.pid, bundleID: app.bundleID)
+                    let audio = zoom && !anotherCall && AppAudioActivity.isRunning(pid: app.pid, bundleID: app.bundleID)
+                    if audio { result.callAudio.insert(entry.meeting.id) }
                     result.observations[entry.meeting.id] = MeetingEvidence.closedCallWindow(entry.meeting, anotherCallWindow: anotherCall,
                                                                                              zoomShareWindow: sharing, zoomAudioRunning: audio)
                     continue
@@ -557,8 +560,12 @@ actor MeetingScanner {
                         result.observations[entry.meeting.id] = isEnded ? .ended : (state == .joined ? .present(entry.meeting) : .unknown)
                         continue
                     }
+                    let zoomEnded = !ended && entry.meeting.service == "Zoom" && MeetingEvidence.zoomEndScreen(
+                        callControls: leave, appTexts: windows.flatMap { $0.nodes.map(\.text) },
+                        callAudioRunning: { AppAudioActivity.isRunning(pid: app.pid, bundleID: app.bundleID) })
                     // Never infer end merely from a temporarily hidden Leave button.
-                    result.observations[entry.meeting.id] = ended && !leave && window.complete ? .ended : (leave ? .present(entry.meeting) : .unknown)
+                    result.observations[entry.meeting.id] = (ended || zoomEnded) && !leave && window.complete
+                        ? .ended : (leave ? .present(entry.meeting) : .unknown)
                     continue
                 }
                 let tabPresent = window.browserTabs.contains { node in

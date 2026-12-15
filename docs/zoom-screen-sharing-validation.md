@@ -12,7 +12,10 @@
      status bar), a `Stop Share`, `Stop Sharing`, `Pause Share` or
      `Resume Share` button, or participant video tiles labelled with their
      audio state (the floating video panel): **present**. The home window's
-     `Share screen` button is not a share in progress;
+     `Share screen` button is not a share in progress. Since rca-005 a share
+     window keeps the meeting present only while Zoom runs call audio;
+     without it the read is **unknown**
+     (see `docs/runaway-recording-validation.md`);
   3. Zoom running audio input or output (Core Audio
      `kAudioProcessPropertyIsRunning` for its process or a helper whose bundle
      ID starts with Zoom's; no audio is read): **unknown**. Recording continues

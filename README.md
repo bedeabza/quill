@@ -288,8 +288,10 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 Two original tracks keep your microphone separate from remote audio. Parakeet
 transcribes tracks separately and performs local speaker separation. ElevenLabs
 receives one prepared meeting recording and supplies one set of speaker IDs.
-CAF needs no finalization pass, so audio already written
-remains readable if the process exits unexpectedly.
+Both tracks are AAC in CAF files, whose packet table is written when the
+recording stops. If Quill exits unexpectedly mid-recording, the audio already
+written stays on disk, but neither Quill nor common tools can read it until it
+is recovered by hand (see `.issues/rca-005-zoom-host-ended-runaway-recording.md`).
 
 The microphone follows the default input. When it changes during a recording
 (AirPods connecting or disconnecting, another input chosen in System Settings),
@@ -831,22 +833,43 @@ unnamed rather than assigning it to another participant.
 Desktop Zoom hides its meeting window while you share your screen. Zoom's
 share windows (its share toolbar or status bar, a Stop Share, Stop Sharing,
 Pause Share or Resume Share button, or a floating panel of participant videos) keep an already detected
-meeting present; they never start one. While no such window is recognized,
-Zoom still running call audio (Core Audio's per-process running state; no
-audio is read) makes the missing meeting window an uncertain read: recording
-continues and the status reads "Meeting status unavailable". When the meeting
-window returns, the same meeting and its speaker tracking continue. Leaving
+meeting present while Zoom runs call audio (Core Audio's per-process running
+state; no audio is read); they never start one. A share window without call
+audio, or call audio without a recognized window, makes the missing meeting
+window an uncertain read: recording continues and the status reads "Meeting
+status unavailable". When the meeting window returns, the same meeting and
+its speaker tracking continue. Leaving
 the meeting closes the window and releases Zoom's audio, which starts the
-usual 30-second countdown. The labels of Zoom's share windows still need
-confirming in a live share (see [docs/zoom-screen-sharing-validation.md](docs/zoom-screen-sharing-validation.md)).
+usual 30-second countdown. When the host ends the meeting, Zoom can keep the
+emptied meeting window open behind a separate "The host ended this meeting"
+window. That end screen, in any Zoom window, starts the countdown once the
+meeting window shows no call controls and Zoom has released its call audio.
+The labels of Zoom's share windows and its end window still need confirming
+live (see [docs/zoom-screen-sharing-validation.md](docs/zoom-screen-sharing-validation.md)
+and [docs/runaway-recording-validation.md](docs/runaway-recording-validation.md)).
 
 Browser/app versions and accessible labels vary. Closed tabs and windows are
 end signals; recognized English-language end screens are also supported. A
 hidden control, mute, silence, switching tabs, or a failed Accessibility read
-does not authorize stopping. If a browser hides its tab information, or an app
-keeps the window open without an identifiable end screen, Quill continues
-recording and reports that meeting status is unavailable. Manual stopping stays
+does not authorize stopping on its own. If a browser hides its tab
+information, or an app keeps the window open without an identifiable end
+screen, Quill continues recording and reports that meeting status is
+unavailable. Manual stopping stays
 available. Calls in other UI languages need matching accessible labels.
+
+A safety net catches a call that ends without Quill noticing. While
+recording, Quill measures the sound level of each track's audio buffers
+(levels only; nothing is analysed further, stored or uploaded); a buffer at
+about -45 dBFS or louder counts as sound. When no meeting has read as present
+for 10 minutes, and the two tracks together had fewer than 30 seconds of sound
+in those 10 minutes, an automatically started recording stops, and its stop
+notification says why. A Zoom meeting whose window is missing while Zoom still
+runs call audio counts as a live call, so a silent screen share is not
+stopped. A manually started recording, or one set to **Keep Recording After
+Meeting Ends**, is never stopped this way: Quill sends one "Still recording"
+notification per quiet stretch, also with meeting detection off. A recording
+stopped this way keeps its silent last 10 minutes; tracks are never trimmed.
+The net still needs live validation.
 
 The feature is on by default and can be disabled in the menu, in
 **Quill → Meetings**, or with

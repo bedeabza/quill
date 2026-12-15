@@ -27,7 +27,10 @@ final class ZoomMeetingEvidenceTests: XCTestCase {
     // about two minutes each while Zoom kept its call audio running.
     func testSharingNeverEndsAnEstablishedZoomMeeting() {
         let zoom = DetectedMeeting(id: "19284:12", app: "zoom.us", service: "Zoom")
-        XCTAssertEqual(MeetingEvidence.closedCallWindow(zoom, anotherCallWindow: false, zoomShareWindow: true, zoomAudioRunning: false), .present(zoom))
+        XCTAssertEqual(MeetingEvidence.closedCallWindow(zoom, anotherCallWindow: false, zoomShareWindow: true, zoomAudioRunning: true), .present(zoom))
+        // 2026.12.15 (rca-005): a share window Zoom leaves behind after the call,
+        // without call audio, is uncertain, never present.
+        XCTAssertEqual(MeetingEvidence.closedCallWindow(zoom, anotherCallWindow: false, zoomShareWindow: true, zoomAudioRunning: false), .unknown)
         XCTAssertEqual(MeetingEvidence.closedCallWindow(zoom, anotherCallWindow: false, zoomShareWindow: false, zoomAudioRunning: true), .unknown)
         XCTAssertEqual(MeetingEvidence.closedCallWindow(zoom, anotherCallWindow: false, zoomShareWindow: false, zoomAudioRunning: false), .ended)
 

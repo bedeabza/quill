@@ -311,6 +311,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func tick() {
         guard let session else { return }
         showRecording(true, elapsed: Self.format(Date().timeIntervalSince(session.startedAt)))
+        let since = ProcessInfo.processInfo.systemUptime - MeetingPolicy.silenceLimit
+        meetings.checkSilence(audibleSeconds: session.sound.audibleSeconds(since: since))
     }
 
     private func showRecording(_ recording: Bool, elapsed: String?) {

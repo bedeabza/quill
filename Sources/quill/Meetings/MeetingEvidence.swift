@@ -71,12 +71,21 @@ enum MeetingEvidence {
     }
 
     /// An established native call whose window is no longer listed. Another call
-    /// or Zoom share window keeps it present. A Zoom that still runs audio is
-    /// still in the call, so its missing window is uncertain rather than an end.
+    /// window keeps it present, and so does a Zoom share window while Zoom runs
+    /// call audio. A share window without call audio (one Zoom left behind), or
+    /// call audio without a recognized window, is uncertain rather than an end.
     static func closedCallWindow(_ meeting: DetectedMeeting, anotherCallWindow: Bool, zoomShareWindow: Bool,
                                  zoomAudioRunning: Bool) -> MeetingObservation {
-        if anotherCallWindow || zoomShareWindow { return .present(meeting) }
-        return zoomAudioRunning ? .unknown : .ended
+        if anotherCallWindow || (zoomShareWindow && zoomAudioRunning) { return .present(meeting) }
+        return zoomShareWindow || zoomAudioRunning ? .unknown : .ended
+    }
+
+    /// Zoom can keep its emptied meeting window open behind a separate end
+    /// window ("The host ended this meeting"). Such an end screen in any Zoom
+    /// window ends the meeting only while its window shows no call controls
+    /// and Zoom has released its call audio.
+    static func zoomEndScreen(callControls: Bool, appTexts: [String], callAudioRunning: () -> Bool) -> Bool {
+        !callControls && appTexts.contains(where: isEndMessage) && !callAudioRunning()
     }
 
     static func meetCode(in text: String) -> String? {
@@ -115,7 +124,8 @@ enum MeetingEvidence {
         let text = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         return ["you left the meeting", "you've left the meeting", "you have left the meeting",
                 "the meeting has ended", "this meeting has ended", "your call has ended",
-                "you left the call", "you've left the call", "the host has ended this meeting"]
+                "you left the call", "you've left the call", "the host has ended this meeting",
+                "the host ended this meeting", "this meeting has been ended by host", "this meeting has been ended by the host"]
             .contains { text == $0 || text.hasPrefix($0 + ".") }
     }
 }

@@ -92,6 +92,8 @@ final class MicRecorder: @unchecked Sendable {
     private(set) var firstBufferAt: Date?
     /// Time the microphone was not recorded, in track seconds; set by `stop()`.
     private(set) var gaps: [MicTrack.Gap] = []
+    /// Set before `start`; told which buffers carried sound.
+    var sound: SoundActivity?
 
     private var voiceProcessing = false
     private var inputDevice: AudioDeviceID?
@@ -108,8 +110,9 @@ final class MicRecorder: @unchecked Sendable {
     /// Set by the tap; reset at each attach for the no-audio check.
     private var receivedAudio = false
 
-    /// Start capturing the mic, encoding AAC into `url` (use a .caf extension
-    /// — CAF needs no finalization pass, so a crash loses nothing written).
+    /// Start capturing the mic, encoding AAC into `url` (a .caf file; its
+    /// packet table is written on stop, so a crash leaves it unreadable
+    /// without manual recovery, rca-005).
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
         self.url = url
@@ -270,6 +273,7 @@ final class MicRecorder: @unchecked Sendable {
     private func capture(_ buffer: AVAudioPCMBuffer, at when: AVAudioTime) {
         receivedAudio = true
         if firstBufferAt == nil { firstBufferAt = Date() }
+        sound?.observe(buffer)
         let time = when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : Self.now()
         do {
             try track?.append(buffer, at: time)

@@ -22,6 +22,7 @@ final class MeetingAssistant {
     private var enabled = Config.meetingDetection()
     private var lastStatus: String?
     private var needsZoomScreenPermission = false
+    private var stoppedForSilence = false
 
     init(recordingNotification: @escaping (String, String) -> Void = notifyUser) {
         self.recordingNotification = recordingNotification
@@ -87,7 +88,26 @@ final class MeetingAssistant {
         recordingGeneration += 1
         policy.recordingStopped()
         recordingSpeakerMeetingID = nil
-        recordingNotification("Quill: Recording stopped", "Your recording is being prepared for transcription.")
+        recordingNotification("Quill: Recording stopped", stoppedForSilence
+            ? "No meeting and no sound for 10 minutes. Your recording is being prepared for transcription."
+            : "Your recording is being prepared for transcription.")
+        stoppedForSilence = false
+    }
+
+    /// Runaway-recording safety net; called every second while recording,
+    /// with or without meeting detection. See `MeetingPolicy.checkSilence`.
+    func checkSilence(audibleSeconds: Int) {
+        switch policy.checkSilence(audibleSeconds: audibleSeconds, now: ProcessInfo.processInfo.systemUptime) {
+        case .stop:
+            FileHandle.standardError.write(Data("meeting detection: no meeting and no sound for 10 minutes; stopping\n".utf8))
+            stoppedForSilence = true
+            onStop?()
+        case .notify:
+            FileHandle.standardError.write(Data("meeting detection: no meeting and no sound for 10 minutes; still recording\n".utf8))
+            recordingNotification("Quill: Still recording", "No meeting and no sound for 10 minutes. Stop it from the menu bar if you are done.")
+        case .none:
+            break
+        }
     }
 
     func keepRecording() {
@@ -123,7 +143,7 @@ final class MeetingAssistant {
             self.tracking.update(scan.observations, at: scan.observedAt)
             for roster in scan.rosters { self.tracking.observe(roster) }
             let previousMeeting = self.recordingSpeakerMeetingID
-            let action = self.policy.update(scan.observations, now: ProcessInfo.processInfo.systemUptime)
+            let action = self.policy.update(scan.observations, now: ProcessInfo.processInfo.systemUptime, callAudio: scan.callAudio)
             self.recordingSpeakerMeetingID = self.policy.recording
                 ? self.tracking.recordingMeetingID(preferred: self.policy.recordingMeeting?.id, previous: previousMeeting) : nil
             if let id = self.recordingSpeakerMeetingID, let meeting = self.tracking.meetings[id] { self.onMeeting?(meeting) }

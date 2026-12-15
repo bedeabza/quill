@@ -38,10 +38,12 @@ final class SystemAudioRecorder {
     /// Wall-clock time of the first captured buffer — the track's true start,
     /// used to offset-align the two tracks' transcript timestamps.
     private(set) var firstBufferAt: Date?
+    /// Set before `start`; told which buffers carried sound.
+    var sound: SoundActivity?
 
-    /// Start capturing system audio, encoding AAC into `url` (use a .caf
-    /// extension — CAF needs no finalization pass, so a crash mid-meeting
-    /// loses nothing already written).
+    /// Start capturing system audio, encoding AAC into `url` (a .caf file;
+    /// its packet table is written on stop, so a crash leaves it unreadable
+    /// without manual recovery, rca-005).
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
 
@@ -144,6 +146,7 @@ final class SystemAudioRecorder {
                 bufferListNoCopy: inInputData,
                 deallocator: nil
             ) else { return }
+            self.sound?.observe(buffer)
             do {
                 try file.write(from: buffer)
             } catch {

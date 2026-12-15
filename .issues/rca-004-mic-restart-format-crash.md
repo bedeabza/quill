@@ -83,11 +83,10 @@ Core Audio process tap and an IOProc, also without `AVAudioEngine`.
 ## Open
 
 - Why the 08:18 recording kept running for 3.5 hours after the call ended at
-  about 08:26 is not explained by this crash. The meeting policy stops only
-  when the meeting reads as ended; an unreadable observation never stops.
-  Worth a separate look.
-- `2026.12.15-0818` has no `meta.json`, so it is not transcribed. Its audio
-  is intact on disk.
+  about 08:26, and the recovery of `2026.12.15-0818` (trimmed to the call and
+  transcribed), are in
+  `rca-005-zoom-host-ended-runaway-recording.md`. The crash also left both
+  tracks without a packet table, unreadable without that recovery.
 
 ## Validation
 
