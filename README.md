@@ -312,7 +312,8 @@ recent writes may not have reached the disk.
 ADTS files do not record the encoder's 2112-frame start-up delay, so a decoded
 track begins with that much silence (44 ms at 48 kHz). The track start offsets
 in `meta.json` count from the start of the file, so transcript timestamps and
-the meeting mix stay on the meeting clock.
+the meeting mix stay on the meeting clock; transcript playback, where
+AVFoundation skips that delay itself, places the track that much later.
 
 The microphone follows the default input. When it changes during a recording
 (AirPods connecting or disconnecting, another input chosen in System Settings),

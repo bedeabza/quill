@@ -45,7 +45,14 @@ enum TranscriptPlayback {
                   let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { continue }
             let range = try await audio.load(.timeRange)
-            try target.insertTimeRange(range, of: audio, at: CMTime(seconds: track.offset, preferredTimescale: 48_000))
+            var offset = track.offset
+            // AVFoundation skips an ADTS track's encoder delay, which its
+            // start offset counts as part of the file.
+            if track.url.pathExtension == "aac", let format = try await audio.load(.formatDescriptions).first,
+               let rate = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee.mSampleRate, rate > 0 {
+                offset += Double(AACTrack.primingFrames) / rate
+            }
+            try target.insertTimeRange(range, of: audio, at: CMTime(seconds: offset, preferredTimescale: 48_000))
         }
         guard composition.duration.seconds > 0 else { throw TranscriptionFailure("This recording’s audio is empty or can’t be read.") }
         return composition

@@ -15,7 +15,9 @@
   start as its first buffer's time minus that delay, so `start_offset_ms` and
   `audio_started_at` describe file time 0 and transcript timestamps, the
   meeting mix and speaker evidence stay on the meeting clock. Microphone gaps
-  are shifted from the first real sample, as before.
+  are shifted from the first real sample, as before. AVFoundation skips the
+  delay when it plays an ADTS track, so transcript playback places `.aac`
+  tracks that much after their offset.
 - **While recording.** The session holds an exclusive `flock` on
   `.recording.lock` from creating its folder until stop. Every second it
   rebuilds what `meta.json` would say without `ended` and `duration_seconds`
@@ -54,7 +56,7 @@
 
 ## Validation
 
-- `swift test`: 292 tests, 11 skipped, 0 failures. New, in
+- `swift test`: 293 tests, 11 skipped, 0 failures. New, in
   `CrashRecoveryTests`:
   - `testTrackReadsBackBeforeItIsFinished`: 3 s written through `MicTrack`
     into an open ADTS track; a copy of the bytes on disk before close (what a
@@ -69,6 +71,9 @@
     note, the roster's `audio_started_at`, unchanged track bytes; the queue's
     `SessionMeta` and the Recordings list read it as finished; a second run
     does nothing.
+  - `TranscriptPlaybackTests.testCompositionPlacesAnADTSTrackAfterItsEncoderDelay`:
+    a 24 kHz ADTS track at offset 0.5 s is first heard at 0.588 s (0.500
+    without the correction, measured).
   - `testRecoveryLeavesWhatItCannotReadAndDropsAnEmptyTrack`: a pre-change
     CAF folder and a folder with an unreadable track are untouched; an empty
     microphone file is dropped and becomes one gap.

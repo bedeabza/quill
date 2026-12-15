@@ -117,4 +117,35 @@ final class TranscriptPlaybackTests: XCTestCase {
         XCTAssertEqual(Double(firstSound) / Double(rate), 0.5, accuracy: 0.01)
         XCTAssertEqual(Double(samples.count) / Double(rate), 1.5, accuracy: 0.01)
     }
+
+    /// An ADTS track's offset counts its encoder delay, which AVFoundation
+    /// skips: playback places its first sample where the transcript does.
+    func testCompositionPlacesAnADTSTrackAfterItsEncoderDelay() async throws {
+        let dir = try directory(), rate = 24_000.0
+        let url = dir.appendingPathComponent("mic.aac")
+        try autoreleasepool {
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 24_000)!
+            buffer.frameLength = 24_000
+            for i in 0..<24_000 { buffer.floatChannelData![0][i] = 0.5 * sin(Float(i) * 2 * .pi * 440 / Float(rate)) }
+            let file = try AACTrack.create(at: url, format: format)
+            try file.write(from: buffer)
+            file.close()
+        }
+        let composition = try await TranscriptPlayback.composition([.init(url: url, offset: 0.5)])
+        let reader = try AVAssetReader(asset: composition)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: try await composition.loadTracks(withMediaType: .audio), audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [Int16] = []
+        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+            var data = Data(count: CMBlockBufferGetDataLength(block))
+            _ = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+            samples += data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        }
+        let firstSound = try XCTUnwrap(samples.firstIndex { abs(Int($0)) > 1000 })
+        XCTAssertEqual(Double(firstSound) / rate, 0.5 + Double(AACTrack.primingFrames) / rate, accuracy: 0.005)
+    }
 }
