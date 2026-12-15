@@ -138,6 +138,7 @@ struct Run: ParsableCommand {
 
     @MainActor
     private func runMain() throws {
+        if Install.handOffToLaunchAgent() { return }
         guard let runLock = try AppRunLock.acquire() else {
             print("Quill is already running.")
             return

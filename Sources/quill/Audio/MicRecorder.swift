@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreAudio
 import Foundation
+import QuillObjC
 
 /// Records the default input device to a file via AVAudioEngine, encoding AAC
 /// mono. Buffers stream straight to disk — nothing is held in memory, so
@@ -18,20 +19,63 @@ import Foundation
 /// new default input). Capture then restarts on the current default input and
 /// keeps writing the same track; `MicTrack` fills the time in between with
 /// silence and reports it as a gap.
+///
+/// Mid-switch the input can report no format, or a client format that no
+/// longer matches its hardware; AVFAudio raises an Objective-C exception for
+/// a tap on such an input, which aborted the app (rca-004). Formats are
+/// checked before tapping, every graph call runs inside `catchingObjC`, and
+/// both failures retry like any other failed restart.
 final class MicRecorder: @unchecked Sendable {
     enum RecorderError: Error, CustomStringConvertible {
         case engineStartFailed(Error)
         case fileCreationFailed(Error)
         case formatUnsupported(AVAudioFormat)
+        /// The input is between devices; trying again shortly can succeed.
+        case inputNotReady(String)
+        /// AVFAudio raised an Objective-C exception building the graph.
+        case audioException(Error)
 
         var description: String {
             switch self {
             case .engineStartFailed(let e): return "mic engine start failed: \(e)"
             case .fileCreationFailed(let e): return "mic file creation failed: \(e)"
             case .formatUnsupported(let f): return "can't downmix mic format \(f)"
+            case .inputNotReady(let reason): return "mic input not ready: \(reason)"
+            case .audioException(let e): return "mic audio graph raised \(e.localizedDescription)"
+            }
+        }
+
+        /// An input still switching devices: a recording starts without the
+        /// microphone and retries, as a restart does.
+        var isTransient: Bool {
+            switch self {
+            case .inputNotReady, .audioException: return true
+            default: return false
             }
         }
     }
+
+    /// Why the input can't be tapped right now, or nil when it can.
+    /// `hardware` is the input node's input format (the device), `client` its
+    /// output format (what the graph receives). Raw capture taps at the client
+    /// format, which AVFAudio requires to match the hardware's rate and
+    /// channels; voice processing converts between the two itself.
+    static func inputFormatProblem(hardware: AVAudioFormat, client: AVAudioFormat, voiceProcessing: Bool) -> String? {
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return "the input reports no hardware format (\(hardware))" }
+        guard client.sampleRate > 0, client.channelCount > 0 else { return "the input reports no client format (\(client))" }
+        if !voiceProcessing, hardware.sampleRate != client.sampleRate || hardware.channelCount != client.channelCount {
+            return "client format \(client) does not match the input hardware \(hardware)"
+        }
+        return nil
+    }
+
+    /// Wait before retry `attempt` (0 first) of a restart that failed.
+    static func retryDelay(attempt: Int) -> Double { [1.0, 2.0, 5.0][min(max(attempt, 0), 2)] }
+
+    /// A started engine that delivers no buffer this long is stuck on a
+    /// device it could not bind (`Error setting device on iounit`) and is
+    /// restarted.
+    static let silentInputTimeout = 5.0
 
     /// Restarts beyond this many per minute wait for the minute to pass, so a
     /// route that keeps reconfiguring itself cannot loop.
@@ -61,6 +105,8 @@ final class MicRecorder: @unchecked Sendable {
     private var livenessFrames = 0
     private var livenessPeak: Float = 0
     private var livenessSettled = false
+    /// Set by the tap; reset at each attach for the no-audio check.
+    private var receivedAudio = false
 
     /// Start capturing the mic, encoding AAC into `url` (use a .caf extension
     /// — CAF needs no finalization pass, so a crash loses nothing written).
@@ -69,7 +115,18 @@ final class MicRecorder: @unchecked Sendable {
         self.url = url
         gaps = []
         voiceProcessing = Config.micVoiceProcessing()
-        try attach(voiceProcessing: voiceProcessing)
+        do {
+            try attach(voiceProcessing: voiceProcessing)
+        } catch let error as RecorderError where error.isTransient {
+            // Recording starts as AirPods connect: begin with a gap and
+            // retry, rather than lose the meeting.
+            detach()
+            FileHandle.standardError.write(Data("\(error) — recording starts without the microphone and retries\n".utf8))
+            isRecording = true
+            listenForDefaultInput()
+            scheduleRestart("input not ready at start", after: Self.retryDelay(attempt: 0), attempt: 1)
+            return
+        }
         isRecording = true
         listenForDefaultInput()
     }
@@ -111,11 +168,13 @@ final class MicRecorder: @unchecked Sendable {
                 voice = false
             }
         }
+        // Read both formats now, on this engine, right before tapping: a
+        // fresh engine that could not bind the new device keeps a default
+        // 2 ch 44.1 kHz client format while the hardware is already 1 ch
+        // 48 kHz, and mid-switch either can read 0 Hz (rca-004).
         let inputFormat = input.outputFormat(forBus: 0)
-        // Mid-switch the input can report 0 Hz or no channels; connecting or
-        // tapping that format raises an exception Swift cannot catch.
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw RecorderError.formatUnsupported(inputFormat)
+        if let problem = Self.inputFormatProblem(hardware: input.inputFormat(forBus: 0), client: inputFormat, voiceProcessing: voice) {
+            throw RecorderError.inputNotReady(problem)
         }
 
         // One explicit mono client format. With voice processing this is the
@@ -157,24 +216,34 @@ final class MicRecorder: @unchecked Sendable {
             // output device or the input side never produces audio. The mixer
             // has no sources — nothing is monitored or played — its connection
             // exists solely to give the unit a formatted output path.
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: monoFormat)
+            let engine = engine
+            try Self.catchingObjC { engine.connect(engine.mainMixerNode, to: engine.outputNode, format: monoFormat) }
             livenessFrames = 0
             livenessPeak = 0
             livenessSettled = false
-            installVoiceTap(on: input, format: monoFormat)
+            receivedAudio = false
+            try installVoiceTap(on: input, format: monoFormat)
         } else {
+            receivedAudio = false
             try installRawTap(on: input, inputFormat: inputFormat, monoFormat: monoFormat)
         }
 
-        engine.prepare()
         do {
-            try engine.start()
+            let engine = engine
+            try Self.catchingObjC {
+                engine.prepare()
+                try engine.start()
+            }
         } catch {
             input.removeTap(onBus: 0)
-            throw RecorderError.engineStartFailed(error)
+            throw error as? RecorderError ?? RecorderError.engineStartFailed(error)
         }
         inputDevice = Self.defaultInputDevice()
         let generation = engineGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.silentInputTimeout) { [weak self] in
+            guard let self, generation == self.engineGeneration, self.isRecording, !self.receivedAudio else { return }
+            self.scheduleRestart("input delivered no audio")
+        }
         configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
@@ -199,6 +268,7 @@ final class MicRecorder: @unchecked Sendable {
 
     /// Writes one buffer at the host time of its first sample.
     private func capture(_ buffer: AVAudioPCMBuffer, at when: AVAudioTime) {
+        receivedAudio = true
         if firstBufferAt == nil { firstBufferAt = Date() }
         let time = when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : Self.now()
         do {
@@ -213,10 +283,10 @@ final class MicRecorder: @unchecked Sendable {
     /// peak over the first second — an unsupported route (device pair, macOS
     /// AUVPAggregate defects) delivers callbacks full of digital zeros, and
     /// the only recovery is restarting raw.
-    private func installVoiceTap(on input: AVAudioInputNode, format: AVAudioFormat) {
+    private func installVoiceTap(on input: AVAudioInputNode, format: AVAudioFormat) throws {
         let checkFrames = Int(format.sampleRate)
         let generation = engineGeneration
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
+        try Self.catchingObjC { input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
             guard let self else { return }
             if !self.livenessSettled {
                 let frames = Int(buffer.frameLength)
@@ -234,7 +304,7 @@ final class MicRecorder: @unchecked Sendable {
                 }
             }
             self.capture(buffer, at: when)
-        }
+        } }
     }
 
     /// Raw path: tap at the device's native format and downmix to mono. Same
@@ -247,7 +317,7 @@ final class MicRecorder: @unchecked Sendable {
         guard let converter = AVAudioConverter(from: inputFormat, to: monoFormat) else {
             throw RecorderError.formatUnsupported(inputFormat)
         }
-        input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, when in
+        try Self.catchingObjC { input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, when in
             guard let self, let mono = AVAudioPCMBuffer(
                 pcmFormat: monoFormat,
                 frameCapacity: buffer.frameCapacity
@@ -259,7 +329,19 @@ final class MicRecorder: @unchecked Sendable {
                 return
             }
             self.capture(mono, at: when)
+        } }
+    }
+
+    /// Runs one AVFAudio call; an Objective-C exception it raises becomes
+    /// `RecorderError.audioException` instead of aborting the app.
+    static func catchingObjC(_ body: () throws -> Void) throws {
+        var thrown: Error?
+        do {
+            try QuillObjCException.catching { do { try body() } catch { thrown = error } }
+        } catch {
+            throw RecorderError.audioException(error)
         }
+        if let thrown { throw thrown }
     }
 
     /// The voice-processing route delivered a full second of digital silence:
@@ -296,7 +378,7 @@ final class MicRecorder: @unchecked Sendable {
             self.restarts.append(now)
             FileHandle.standardError.write(Data("mic: \(reason) — restarting capture on the current input\n".utf8))
             if !self.restart(voiceProcessing: self.voiceProcessing) {
-                self.scheduleRestart(reason, after: [1.0, 2.0, 5.0][min(attempt, 2)], attempt: attempt + 1)
+                self.scheduleRestart(reason, after: Self.retryDelay(attempt: attempt), attempt: attempt + 1)
             }
         }
         pendingRestart = work

@@ -13,6 +13,22 @@
   are ignored. The restart uses the configured `mic_voice_processing`; the
   first-second liveness check runs again and can still fall back to raw
   capture.
+- Before tapping, a restart reads the input's hardware format
+  (`inputFormat(forBus: 0)`) and client format (`outputFormat(forBus: 0)`) on
+  the new engine. Either at 0 Hz or 0 channels, or for raw capture a client
+  rate or channel count other than the hardware's, fails the restart as "input
+  not ready", retried on the schedule above. `installTap`, the voice
+  processing `connect`, `prepare` and `start` run inside an Objective-C
+  `@try/@catch` (`QuillObjC`): an AVFAudio exception fails the restart the same
+  way instead of aborting the app (rca-004).
+- A started engine that delivers no buffer within 5 s (bound to no device
+  after `Error setting device on iounit`) is restarted.
+- A recording that starts while the input is not ready starts without the
+  microphone and retries; `mic.caf` then begins later, by its start offset.
+  Other microphone failures at start still fail the recording, as before.
+- The restart runs only while recording: the default input listener, the
+  engine configuration observer and every scheduled restart are gated on the
+  recording and the live engine. Nothing restarts the microphone while idle.
 - The same `mic.caf` continues. `MicTrack` resamples a new input to the track's
   rate (set by the first input), flushes the resampler's last milliseconds
   before a restart, and writes the time between the last buffer and the first
@@ -76,6 +92,39 @@ entries for those dates, so their cause could not be confirmed.
   that wasn’t recorded."; a recording with a complete microphone track shows
   no line.
 
+## Restart safety (rca-004)
+
+2026-12-15: the 08:18 recording lost its microphone when AirPods left at
+08:26 (the new engine was bound to no device and never delivered a buffer,
+yet counted as restarted), and at 11:58, as AirPods connected, a restart
+tapped a 2 ch 44.1 kHz client format against 1 ch 48 kHz hardware. AVFAudio
+raised `Failed to create tap due to format mismatch` and Quill aborted. Full
+evidence in `.issues/rca-004-mic-restart-format-crash.md`.
+
+- `swift test`: 277 tests, 11 skipped, 0 failures. `MicRecorderTests`:
+  - the incident's formats (hardware 1 ch 48 kHz, client 2 ch 44.1 kHz) are
+    not ready for a raw tap, nor a rate-only or channel-only mismatch; matching
+    formats are; voice processing accepts differing nonzero formats; 0 Hz on
+    either side is not ready in both modes;
+  - format and exception failures are transient (retried, and a recording
+    starts without the microphone); file and engine-start errors are not;
+    retry delays 1, 2, 5, 5 s;
+  - `QuillObjCException` turns a raised `com.apple.coreaudio.avfaudio`
+    exception into an `NSError` with its name and reason;
+  - a real AVFAudio exception (a second tap on one mixer bus) inside
+    `MicRecorder.catchingObjC` becomes `RecorderError.audioException`;
+  - the launch hand-off applies only to the login agent's own executable and
+    never to launchd's copy.
+- Proved once: the same tests pass in an optimized build
+  (`swift test -c release -Xswiftc -enable-testing --filter MicRecorderTests`),
+  so the exception unwinds through optimized Swift frames to the catch.
+- On this Mac's built-in microphone a fresh `AVAudioEngine` reports hardware
+  and client formats of 1 ch 48 kHz both, so a healthy raw input passes the
+  check.
+- Deployed with `sh tools/deploy-app.sh`: `open` started the app, which
+  handed itself to `com.digimata.quill`; `launchctl print` then shows the job
+  running under launchd.
+
 ## Live checks (Dragos)
 
 Real device switches cannot be exercised from a worktree:
@@ -89,3 +138,6 @@ Real device switches cannot be exercised from a worktree:
    time against `system.caf`.
 5. Repeat with `mic_voice_processing` on, and once choosing another input in
    System Settings › Sound mid-recording.
+6. While idle, connect and disconnect AirPods a few times: Quill keeps running.
+7. Start a recording right as AirPods connect: the recording starts, and
+   `mic.caf` has your voice once they are connected.

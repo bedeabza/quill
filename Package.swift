@@ -12,11 +12,13 @@ let package = Package(
         .target(name: "QuillEchoDSP", exclude: ["vendor/COPYING", "vendor/README.quill"],
             cSettings: [.headerSearchPath("vendor"), .define("FLOATING_POINT"),
                         .define("USE_KISS_FFT"), .define("EXPORT", to: ""), .define("VAR_ARRAYS")]),
-        .testTarget(name: "quillTests", dependencies: ["quill"]),
+        .target(name: "QuillObjC"),
+        .testTarget(name: "quillTests", dependencies: ["quill", "QuillObjC"]),
         .executableTarget(
             name: "quill",
             dependencies: [
                 "QuillEchoDSP",
+                "QuillObjC",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],

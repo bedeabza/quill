@@ -33,13 +33,43 @@ struct Install: ParsableCommand {
 
     // MARK: -
 
-    private static let label = "com.digimata.quill"
+    static let label = "com.digimata.quill"
 
-    private var plistURL: URL {
+    private var plistURL: URL { Self.plistURL }
+
+    private static var plistURL: URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return home
             .appendingPathComponent("Library/LaunchAgents", isDirectory: true)
             .appendingPathComponent("\(Self.label).plist")
+    }
+
+    /// Only launchd relaunches Quill after a crash (`KeepAlive` with
+    /// `SuccessfulExit` false), and only a Quill it started itself: one opened
+    /// from Finder, `open` or a deploy runs outside it and stays down after a
+    /// crash (rca-004). When the login agent runs this same app, start it
+    /// through launchd and return true; the caller then exits. Called before
+    /// the run lock is taken, so the launchd copy never finds it held.
+    static func handOffToLaunchAgent() -> Bool {
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              let plist = NSDictionary(contentsOf: plistURL),
+              shouldHandOff(serviceName: ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"],
+                            executable: Bundle.main.executableURL?.path,
+                            agentProgram: (plist["ProgramArguments"] as? [String])?.first)
+        else { return false }
+        let result = runLaunchctl(["kickstart", "gui/\(getuid())/\(label)"])
+        if result.status != 0 {
+            FileHandle.standardError.write(Data("note: launchctl kickstart exited \(result.status); running outside launchd\n".utf8))
+        }
+        return result.status == 0
+    }
+
+    /// Not already launchd's copy, and the agent runs this executable (not
+    /// another build, which a deploy or a test run may be).
+    static func shouldHandOff(serviceName: String?, executable: String?, agentProgram: String?) -> Bool {
+        guard serviceName != label, let executable, let agentProgram else { return false }
+        return URL(fileURLWithPath: executable).resolvingSymlinksInPath().path
+            == URL(fileURLWithPath: agentProgram).resolvingSymlinksInPath().path
     }
 
     private func writeAgent() throws {
@@ -119,7 +149,9 @@ struct Install: ParsableCommand {
 
     private func uid() -> uid_t { getuid() }
 
-    private func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) {
+    private func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) { Self.runLaunchctl(args) }
+
+    private static func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) {
         let task = Process()
         task.launchPath = "/bin/launchctl"
         task.arguments = args

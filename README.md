@@ -61,7 +61,8 @@ so replacing the app preserves both.
 
 `sh tools/deploy-app.sh` does all of this in one step: it builds and packages
 Quill, quits the running copy (never while it records), replaces
-`~/Applications/Quill.app`, reopens it and checks that it keeps running.
+`~/Applications/Quill.app`, reopens it (through the login service when it is
+installed) and checks that it keeps running.
 
 To keep the terminal command and start Quill at login:
 
@@ -75,6 +76,9 @@ Open Quill once and allow Notifications and Microphone when macOS asks. Enable
 audio permission is requested on the first recording. **Quill → Permissions**
 shows what is still missing. Only one recording app
 instance can run, whether opened from Finder, the terminal, or the login service.
+With the login service installed, Quill opened from Finder or `open` hands
+itself to the service, which relaunches it if it crashes; quitting from the
+menu leaves it quit.
 
 Native notification diagnostics:
 
@@ -291,7 +295,13 @@ The microphone follows the default input. When it changes during a recording
 (AirPods connecting or disconnecting, another input chosen in System Settings),
 capture restarts on the new input and continues the same `mic.caf`, resampled
 to the track's rate if needed. The time in between, usually under a second, is
-written as silence so the track stays aligned with `system.caf`.
+written as silence so the track stays aligned with `system.caf`. An input
+still switching (no format yet, or a format that doesn't match its hardware)
+is never tapped: the restart is retried after 1, 2, then every 5 seconds, and
+a restart that delivers no audio within 5 seconds is restarted again. A
+recording that starts while the input is switching starts without the
+microphone and picks it up the same way; the microphone track then starts
+later, by its start offset in `meta.json`.
 `microphone_gaps` in `meta.json` lists every stretch the microphone missed, in
 seconds on the transcript clock (`[]` when none), including an early stop when
 capture could not restart; each transcription writes them to `transcribe.log`.
