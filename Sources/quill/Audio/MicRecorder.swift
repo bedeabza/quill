@@ -4,7 +4,7 @@ import Foundation
 import QuillObjC
 
 /// Records the default input device to a file via AVAudioEngine, encoding AAC
-/// mono. Buffers stream straight to disk — nothing is held in memory, so
+/// mono into an ADTS track (`AACTrack`). Buffers stream straight to disk — nothing is held in memory, so
 /// session length is unbounded.
 ///
 /// With voice processing on, Apple's echo canceller subtracts speaker playback
@@ -92,6 +92,10 @@ final class MicRecorder: @unchecked Sendable {
     private(set) var firstBufferAt: Date?
     /// Time the microphone was not recorded, in track seconds; set by `stop()`.
     private(set) var gaps: [MicTrack.Gap] = []
+    /// The track's sample rate, once its file exists.
+    private(set) var sampleRate: Double?
+    /// The gaps so far while recording, the final ones after `stop()`.
+    var gapsSoFar: [MicTrack.Gap] { track?.currentGaps ?? gaps }
     /// Set before `start`; told which buffers carried sound.
     var sound: SoundActivity?
 
@@ -110,13 +114,13 @@ final class MicRecorder: @unchecked Sendable {
     /// Set by the tap; reset at each attach for the no-audio check.
     private var receivedAudio = false
 
-    /// Start capturing the mic, encoding AAC into `url` (a .caf file; its
-    /// packet table is written on stop, so a crash leaves it unreadable
-    /// without manual recovery, rca-005).
+    /// Start capturing the mic, encoding AAC into `url` (an ADTS .aac file,
+    /// readable up to its last frame if Quill stops without finishing it).
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
         self.url = url
         gaps = []
+        sampleRate = nil
         voiceProcessing = Config.micVoiceProcessing()
         do {
             try attach(voiceProcessing: voiceProcessing)
@@ -197,18 +201,9 @@ final class MicRecorder: @unchecked Sendable {
         if track == nil {
             // The first input's rate is the track's rate; later inputs are
             // resampled to it.
-            let settings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: monoFormat.sampleRate,
-                AVNumberOfChannelsKey: 1,
-            ]
             do {
-                track = MicTrack(file: try AVAudioFile(
-                    forWriting: url!,
-                    settings: settings,
-                    commonFormat: monoFormat.commonFormat,
-                    interleaved: monoFormat.isInterleaved
-                ))
+                track = MicTrack(file: try AACTrack.create(at: url!, format: monoFormat))
+                sampleRate = monoFormat.sampleRate
             } catch {
                 throw RecorderError.fileCreationFailed(error)
             }

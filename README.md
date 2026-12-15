@@ -184,7 +184,7 @@ Space plays and pauses while the transcript has focus, which playing a turn
 gives it. Selecting another recording,
 leaving Recordings or closing the window stops playback. Quill plays
 `meeting-audio.wav` when the recording has one (the aligned mix sent to
-ElevenLabs); otherwise it plays `mic.caf` and `system.caf` together, each
+ElevenLabs); otherwise it plays the microphone and system tracks together, each
 shifted by its `start_offset_ms` from `meta.json`, the same shift transcript
 timestamps use. Without them, or without a readable `meta.json`, the transcript
 says **No audio to play** and its tooltip says why. Playback only reads the audio; it never writes to the
@@ -245,7 +245,7 @@ checks. The sidebar badge counts the items that need attention. Missing capture
 permissions leave the app and window available; they do not block browsing or
 transcription of existing audio. A refresh does not record, upload anything, or
 prompt for anything. System audio tap permission cannot be verified until
-recording; make a short test recording and check `system.caf`. A saved
+recording; make a short test recording and check `system.aac`. A saved
 ElevenLabs key does not prove account quota or speech-to-text permission;
 those are confirmed by the transcription response.
 
@@ -273,9 +273,10 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 
 | File | Contents |
 |---|---|
-| `mic.caf` | your side (default input device, AAC) |
-| `system.caf` | everything the Mac played — the other side of the call (AAC) |
-| `meta.json` | start/end timestamps, duration, per-track start offsets, `microphone_gaps` |
+| `mic.aac` | your side (default input device, AAC in ADTS; `mic.caf` in recordings made before 2026-12-15) |
+| `system.aac` | everything the Mac played — the other side of the call (AAC in ADTS; `system.caf` before) |
+| `meta.json` | start/end timestamps, duration, per-track start offsets, `microphone_gaps`; `recovered` when rebuilt after Quill stopped mid-recording |
+| `meta.partial.json` | only while recording (or after Quill stopped mid-recording): what `meta.json` will say so far |
 | `transcript.json` | canonical transcript — engine provenance + timed, speaker-tagged segments |
 | `transcript.md` | the same transcript rendered for reading |
 | `meeting-audio.wav` | ElevenLabs only: one aligned 16 kHz mono recording, with playback-reference echo reduction before mixing |
@@ -288,23 +289,43 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 Two original tracks keep your microphone separate from remote audio. Parakeet
 transcribes tracks separately and performs local speaker separation. ElevenLabs
 receives one prepared meeting recording and supplies one set of speaker IDs.
-Both tracks are AAC in CAF files, whose packet table is written when the
-recording stops. If Quill exits unexpectedly mid-recording, the audio already
-written stays on disk, but neither Quill nor common tools can read it until it
-is recovered by hand (see `.issues/rca-005-zoom-host-ended-runaway-recording.md`).
+Both tracks are AAC in ADTS `.aac` files, where every AAC frame (1024 samples)
+carries its own header, so a track cut off mid-recording reads back up to its
+last complete frame. If Quill stops without finishing a recording (a crash, a
+forced quit), the tracks keep everything but about the last tenth of a second.
+While recording, Quill keeps `meta.partial.json` up to date (start offsets,
+microphone gaps, meeting title) and holds a lock on `.recording.lock`. At the
+next launch, a folder with `meta.partial.json`, no `meta.json` and no recorder
+holding the lock is finished automatically: Quill writes `meta.json` from it,
+ending at the last audio in the tracks, with a `recovered` note and a microphone
+gap if the microphone track ends early. It then transcribes it like any other
+recording, so with ElevenLabs selected the recording is uploaded at that launch,
+the same audio a clean stop would have sent. A notification says it was
+recovered. The tracks are not changed or trimmed: a recording that ran on after
+its meeting keeps its quiet tail, which for automatic recordings the
+long-silence safety net limits to about 10 minutes. Recordings made before 2026-12-15 used AAC in CAF, whose
+packet table is written only on stop; one that crashed is not recovered and
+stays **Unfinished** (see `.issues/rca-005-zoom-host-ended-runaway-recording.md`).
+A kernel panic or power loss may lose more of the end than a crash, since
+recent writes may not have reached the disk.
+
+ADTS files do not record the encoder's 2112-frame start-up delay, so a decoded
+track begins with that much silence (44 ms at 48 kHz). The track start offsets
+in `meta.json` count from the start of the file, so transcript timestamps and
+the meeting mix stay on the meeting clock.
 
 The microphone follows the default input. When it changes during a recording
 (AirPods connecting or disconnecting, another input chosen in System Settings),
-capture restarts on the new input and continues the same `mic.caf`, resampled
+capture restarts on the new input and continues the same microphone track, resampled
 to the track's rate if needed. The time in between, usually under a second, is
-written as silence so the track stays aligned with `system.caf`. An input
+written as silence so the track stays aligned with the system track. An input
 still switching (no format yet, or a format that doesn't match its hardware)
 is never tapped: the restart is retried after 1, 2, then every 5 seconds, and
 a restart that delivers no audio within 5 seconds is restarted again. A
 recording that starts while the input is switching starts without the
 microphone and picks it up the same way; the microphone track then starts
 later, by its start offset in `meta.json`. If it never attaches, `meta.json`
-lists only `system.caf`.
+lists only the system track.
 `microphone_gaps` in `meta.json` lists every stretch the microphone missed, in
 seconds on the transcript clock (`[]` when none), including an early stop when
 capture could not restart; each transcription writes them to `transcribe.log`.
@@ -716,7 +737,7 @@ SpeexDSP echo cancellation to reduce system playback leaking into the mic,
 then mixes the cleaned mic and direct system audio at half gain each into
 one 16 kHz mono WAV. A recording with just one declared track is aligned
 without mixing or echo cancellation. Missing/invalid declared tracks fail
-before any upload. The original CAF files remain unchanged.
+before any upload. The original tracks remain unchanged.
 
 One combined file is sent in one request, or its matching cached response is
 reused. No external audio tools need to be installed. Echo reduction is best
@@ -910,7 +931,7 @@ quill install --uninstall
 - **Core Audio process tap** (`AudioHardwareCreateProcessTap`, macOS 14.2+) —
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
-- **AVAudioFile** — streaming AAC encode into CAF
+- **AVAudioFile** — streaming AAC encode into ADTS `.aac`
 - **FluidAudio / Parakeet** — on-device Core ML transcription
 - **NSStatusItem** — the menu-bar menu, which opens the single Quill window
 

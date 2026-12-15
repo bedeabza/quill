@@ -44,7 +44,7 @@ final class PermissionsModel {
         checks[.screen] = Check(name: "screen", status: CGPreflightScreenCaptureAccess() ? .ok : .warn("Screen access not granted"),
             remediation: "Used for Zoom speaker indicators. Enable Quill in Screen & System Audio Recording; a restart may be required.")
         checks[.systemAudio] = Check(name: "system audio", status: .warn("Not verified until recording starts"),
-            remediation: "macOS has no passive check for Quill’s Core Audio tap permission. Screen access above does not verify audio access. Make a short test recording and check system.caf.")
+            remediation: "macOS has no passive check for Quill’s Core Audio tap permission. Screen access above does not verify audio access. Make a short test recording and check system.aac.")
         background(.folder) { [root] in PermissionsReport.folder(root) }
         let engine = TranscriptionEngineKind(rawValue: Config.transcriptionEngine()) ?? .parakeet
         background(.transcription) { [keyStore] in

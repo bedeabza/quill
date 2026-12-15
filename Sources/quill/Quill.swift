@@ -243,6 +243,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                     self?.showTranscription(status)
                 }
             }
+            // Before the queue rescans, so recovered recordings join it.
+            let recovered = await Task.detached(priority: .utility) { RecordingRecovery.recoverAll(in: root) }.value
+            for dir in recovered {
+                FileHandle.standardError.write(Data("recovered unfinished recording \(dir.path)\n".utf8))
+                notifyUser(title: "quill — recording recovered", body: "\(dir.lastPathComponent): Quill stopped while recording. "
+                    + (Config.transcriptionEnabled() ? "The audio up to that moment is queued for transcription." : "The audio up to that moment is kept."))
+            }
             await transcription.resumePending(root: root)
         }
     }
@@ -310,6 +317,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func tick() {
         guard let session else { return }
+        session.checkpoint()
         showRecording(true, elapsed: Self.format(Date().timeIntervalSince(session.startedAt)))
         let since = ProcessInfo.processInfo.systemUptime - MeetingPolicy.silenceLimit
         meetings.checkSilence(audibleSeconds: session.sound.audibleSeconds(since: since))

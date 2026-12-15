@@ -64,7 +64,7 @@ enum RecordingsLibrary {
             .map(canonicalDirectory)
         return folders.compactMap { directory -> RecordingEntry? in
             guard let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .creationDateKey]), values.isDirectory == true,
-                  ["meta.json", "mic.caf", "system.caf"].contains(where: { fm.fileExists(atPath: directory.appendingPathComponent($0).path) }) else { return nil }
+                  ["meta.json", RecordingSession.partialMetaName, "mic.aac", "system.aac", "mic.caf", "system.caf"].contains(where: { fm.fileExists(atPath: directory.appendingPathComponent($0).path) }) else { return nil }
             let json = (try? Data(contentsOf: directory.appendingPathComponent("meta.json")))
                 .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let meta = try? SessionMeta.read(from: directory)

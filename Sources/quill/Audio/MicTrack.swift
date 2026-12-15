@@ -4,9 +4,9 @@ import Foundation
 /// The microphone track of one recording, kept on the meeting clock while
 /// capture restarts on other inputs (AirPods connecting or leaving, the default
 /// input changing). Every buffer is converted to the file's format, and the
-/// time the microphone was away is written as silence, so `mic.caf` stays
-/// aligned with `system.caf`. Gaps are measured on the host clock between the
-/// end of the last buffer and the first buffer after a restart.
+/// time the microphone was away is written as silence, so the microphone track
+/// stays aligned with the system track. Gaps are measured on the host clock
+/// between the end of the last buffer and the first buffer after a restart.
 final class MicTrack: @unchecked Sendable {
     struct Gap: Equatable, Sendable {
         /// Seconds from the track's first sample.
@@ -61,6 +61,9 @@ final class MicTrack: @unchecked Sendable {
             converter = nil
         }
     }
+
+    /// Every gap closed so far, in track seconds.
+    var currentGaps: [Gap] { lock.withLock { gaps } }
 
     /// The recording ended at `time`: a capture that stopped early leaves a
     /// trailing gap. Returns every gap, in track seconds.

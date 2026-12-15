@@ -110,8 +110,10 @@ parser (FFmpeg), which Quill does not ship.
 
 ## Open
 
-- Recording durability: write tracks in a self-framing format (ADTS `.aac`,
-  readable by AVAudioFile) or close and reopen CAF segments periodically, so a
-  crash loses at most seconds. Not done here; it changes the track files.
+- Recording durability: done in a follow-up. Tracks are ADTS `.aac`, a
+  partial meta is kept while recording, and Quill finishes an unfinished
+  recording at its next launch (`docs/crash-recovery-validation.md`).
+  `2026.10.29-0819`, an earlier crash (about 16 minutes of system audio in
+  CAF), stays Unfinished by Dragos's choice.
 - Which of the two Zoom states held this recording; `quill meetings --windows`
   after the next host-ended Zoom call shows it (see the validation doc).

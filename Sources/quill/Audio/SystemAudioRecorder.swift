@@ -40,10 +40,11 @@ final class SystemAudioRecorder {
     private(set) var firstBufferAt: Date?
     /// Set before `start`; told which buffers carried sound.
     var sound: SoundActivity?
+    /// The track's sample rate, once its file exists.
+    private(set) var sampleRate: Double?
 
-    /// Start capturing system audio, encoding AAC into `url` (a .caf file;
-    /// its packet table is written on stop, so a crash leaves it unreadable
-    /// without manual recovery, rca-005).
+    /// Start capturing system audio, encoding AAC into `url` (an ADTS .aac
+    /// file, readable up to its last frame if Quill stops without finishing it).
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
 
@@ -60,7 +61,8 @@ final class SystemAudioRecorder {
         do {
             let format = try tapStreamFormat()
             try createAggregateDevice(tapUUID: description.uuid)
-            file = try makeFile(url: url, format: format)
+            do { file = try AACTrack.create(at: url, format: format) } catch { throw RecorderError.fileCreationFailed(error) }
+            sampleRate = format.sampleRate
             try installIOProc(format: format)
         } catch {
             cleanup()
@@ -116,24 +118,6 @@ final class SystemAudioRecorder {
         let status = AudioHardwareCreateAggregateDevice(desc as CFDictionary, &newAggregateID)
         guard status == noErr else { throw RecorderError.aggregateCreationFailed(status) }
         aggregateID = newAggregateID
-    }
-
-    private func makeFile(url: URL, format: AVAudioFormat) throws -> AVAudioFile {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: format.channelCount,
-        ]
-        do {
-            return try AVAudioFile(
-                forWriting: url,
-                settings: settings,
-                commonFormat: format.commonFormat,
-                interleaved: format.isInterleaved
-            )
-        } catch {
-            throw RecorderError.fileCreationFailed(error)
-        }
     }
 
     private func installIOProc(format: AVAudioFormat) throws {

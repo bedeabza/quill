@@ -44,7 +44,7 @@ struct Transcribe: ParsableCommand {
             for file in ["meta.json", "speaker-observations.jsonl", "participants.json"] where fm.fileExists(atPath: original.appendingPathComponent(file).path) {
                 try fm.copyItem(at: original.appendingPathComponent(file), to: dir.appendingPathComponent(file))
             }
-            for file in ["mic.caf", "system.caf"] where fm.fileExists(atPath: original.appendingPathComponent(file).path) {
+            for file in ["mic.aac", "system.aac", "mic.caf", "system.caf"] where fm.fileExists(atPath: original.appendingPathComponent(file).path) {
                 try fm.createSymbolicLink(at: dir.appendingPathComponent(file), withDestinationURL: original.appendingPathComponent(file))
             }
         } else {

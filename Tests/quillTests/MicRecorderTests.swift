@@ -96,14 +96,14 @@ final class MicRecorderTests: XCTestCase {
     }
 
     /// A recording whose microphone never attached lists only the system
-    /// track, so transcription does not fail on a missing mic.caf.
+    /// track, so transcription does not fail on a missing mic.aac.
     func testMetaListsOnlyTracksThatExist() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("quill-session-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let session = try RecordingSession(root: root)
         session.stop()
         let meta = try JSONSerialization.jsonObject(with: Data(contentsOf: session.dir.appendingPathComponent("meta.json"))) as! [String: Any]
-        XCTAssertEqual(meta["files"] as? [String: String], ["system": "system.caf"])
+        XCTAssertEqual(meta["files"] as? [String: String], ["system": "system.aac"])
         XCTAssertEqual((meta["start_offset_ms"] as? [String: Int])?.keys.sorted(), ["system"])
         XCTAssertEqual((meta["microphone_gaps"] as? [[String: Double]])?.count, 1)
     }

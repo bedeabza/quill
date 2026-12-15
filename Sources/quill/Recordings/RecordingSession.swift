@@ -4,9 +4,19 @@ import Foundation
 /// (mic = you, system = them) plus a meta.json written on clean stop. Tracks
 /// are separate on purpose — whisper does better on clean single-source audio,
 /// and two tracks give free two-party diarization.
+///
+/// While recording, `meta.partial.json` holds what meta.json would say so far
+/// (start offsets, microphone gaps, title), and `.recording.lock` stays locked.
+/// If Quill stops without finishing, `RecordingRecovery` builds meta.json from
+/// them at the next launch.
 final class RecordingSession {
+    static let partialMetaName = "meta.partial.json"
+    static let lockName = ".recording.lock"
+
     let dir: URL
     let startedAt = Date()
+    private var lock: Int32 = -1
+    private var lastCheckpoint: Data?
 
     private let mic = MicRecorder()
     private let system = SystemAudioRecorder()
@@ -80,6 +90,13 @@ final class RecordingSession {
         }
         try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
         dir = candidate
+        // Held until stop; the kernel releases it if Quill dies, which is how
+        // recovery tells a crashed recording from a live one.
+        lock = open(candidate.appendingPathComponent(Self.lockName).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            if lock >= 0 { close(lock) }
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: candidate.appendingPathComponent(Self.lockName).path])
+        }
         roster = ParticipantRoster(audio_started_at: startedAt.timeIntervalSince1970)
         if let name = localSpeakerName, !sharedMicrophone {
             roster?.observe(SpeakerObservation(observed_at: startedAt.timeIntervalSince1970, meeting_id: "local", names: [name],
@@ -88,18 +105,33 @@ final class RecordingSession {
         if let roster { try JSONEncoder().encode(roster).write(to: dir.appendingPathComponent("participants.json"), options: .atomic) }
     }
 
+    deinit { releaseLock() }
+
     /// Start both tracks. If the mic fails after the system tap started, the
     /// tap is torn down. An input still switching devices is the exception:
     /// the mic starts late, and `microphone_gaps` records any time it missed.
     func start() throws {
         mic.sound = sound
         system.sound = sound
-        try system.start(writingTo: dir.appendingPathComponent("system.caf"))
+        try system.start(writingTo: dir.appendingPathComponent("system.aac"))
         do {
-            try mic.start(writingTo: dir.appendingPathComponent("mic.caf"))
+            try mic.start(writingTo: dir.appendingPathComponent("mic.aac"))
         } catch {
             system.stop()
             throw error
+        }
+    }
+
+    /// Writes meta.partial.json when what it says has changed (the first
+    /// buffers, a microphone gap, a meeting title). Called every second.
+    func checkpoint() {
+        guard let data = try? JSONSerialization.data(withJSONObject: meta(ended: nil), options: [.prettyPrinted, .sortedKeys]),
+              data != lastCheckpoint else { return }
+        do {
+            try data.write(to: dir.appendingPathComponent(Self.partialMetaName), options: .atomic)
+            lastCheckpoint = data
+        } catch {
+            FileHandle.standardError.write(Data("recording checkpoint failed: \(error)\n".utf8))
         }
     }
 
@@ -109,49 +141,69 @@ final class RecordingSession {
         system.stop()
 
         let ended = Date()
-        let iso = ISO8601DateFormatter()
-
-        // The tracks don't start on the same buffer; record how far each
-        // lags the earliest so transcript timestamps share one clock.
-        let micStart = mic.firstBufferAt ?? startedAt
-        let systemStart = system.firstBufferAt ?? startedAt
-        let earliest = min(micStart, systemStart)
-        roster?.audio_started_at = earliest.timeIntervalSince1970
+        let meta = meta(ended: ended)
+        roster?.audio_started_at = meta["audio_started_at"] as! Double
         if let roster, let data = try? JSONEncoder().encode(roster) {
             try? data.write(to: dir.appendingPathComponent("participants.json"), options: .atomic)
         }
+        if let data = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys]),
+           (try? data.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)) != nil {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(Self.partialMetaName))
+        }
+        releaseLock()
+    }
+
+    private func releaseLock() {
+        guard lock >= 0 else { return }
+        flock(lock, LOCK_UN)
+        close(lock)
+        lock = -1
+    }
+
+    /// meta.json as of now; `ended` is nil while recording.
+    private func meta(ended: Date?) -> [String: Any] {
+        // The tracks don't start on the same buffer; record how far each
+        // lags the earliest so transcript timestamps share one clock. A
+        // track's file starts `AACTrack.primingFrames` before its first sample.
+        func fileStart(_ first: Date?, _ rate: Double?) -> Date {
+            guard let first else { return startedAt }
+            guard let rate, rate > 0 else { return first }
+            return AACTrack.fileStart(firstSample: first, sampleRate: rate)
+        }
+        let micStart = fileStart(mic.firstBufferAt, mic.sampleRate)
+        let systemStart = fileStart(system.firstBufferAt, system.sampleRate)
+        let earliest = min(micStart, systemStart)
 
         // A mic that never attached (the input kept switching) wrote no file;
         // list only tracks that exist, so transcription uses the system track.
-        let hasMic = FileManager.default.fileExists(atPath: dir.appendingPathComponent("mic.caf").path)
-        var files = ["system": "system.caf"]
+        let hasMic = FileManager.default.fileExists(atPath: dir.appendingPathComponent("mic.aac").path)
+        var files = ["system": "system.aac"]
         var offsets = ["system": Int(systemStart.timeIntervalSince(earliest) * 1000)]
         if hasMic {
-            files["mic"] = "mic.caf"
+            files["mic"] = "mic.aac"
             offsets["mic"] = Int(micStart.timeIntervalSince(earliest) * 1000)
         }
+        let iso = ISO8601DateFormatter()
         var meta: [String: Any] = [
             "started": iso.string(from: startedAt),
-            "ended": iso.string(from: ended),
-            "duration_seconds": Int(ended.timeIntervalSince(startedAt)),
             "audio_started_at": earliest.timeIntervalSince1970,
             "shared_microphone": sharedMicrophone,
             "files": files,
             "start_offset_ms": offsets,
         ]
+        if let ended {
+            meta["ended"] = iso.string(from: ended)
+            meta["duration_seconds"] = Int(ended.timeIntervalSince(startedAt))
+        }
         // On the meeting clock, like transcript timestamps. A mic that never
-        // delivered audio missed the whole recording.
-        let micOffset = micStart.timeIntervalSince(earliest)
-        let gaps = mic.firstBufferAt == nil ? [MicTrack.Gap(start: 0, end: ended.timeIntervalSince(earliest))]
-            : mic.gaps.map { MicTrack.Gap(start: $0.start + micOffset, end: $0.end + micOffset) }
+        // delivered audio missed the whole recording (recovery measures that
+        // from the tracks).
+        let micOffset = (mic.firstBufferAt ?? startedAt).timeIntervalSince(earliest)
+        let gaps = mic.firstBufferAt == nil ? ended.map { [MicTrack.Gap(start: 0, end: $0.timeIntervalSince(earliest))] } ?? []
+            : mic.gapsSoFar.map { MicTrack.Gap(start: $0.start + micOffset, end: $0.end + micOffset) }
         meta["microphone_gaps"] = gaps.map { ["start": ($0.start * 1000).rounded() / 1000, "end": ($0.end * 1000).rounded() / 1000] }
         if let localSpeakerName, !sharedMicrophone { meta["local_speaker_name"] = localSpeakerName }
         if let meetingTitle { meta["meeting_title"] = meetingTitle }
-        if let data = try? JSONSerialization.data(
-            withJSONObject: meta,
-            options: [.prettyPrinted, .sortedKeys]
-        ) {
-            try? data.write(to: dir.appendingPathComponent("meta.json"))
-        }
+        return meta
     }
 }
