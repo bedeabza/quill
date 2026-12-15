@@ -91,11 +91,16 @@ final class RecordingSession {
         try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
         dir = candidate
         // Held until stop; the kernel releases it if Quill dies, which is how
-        // recovery tells a crashed recording from a live one.
+        // recovery tells a crashed recording from a live one. A volume
+        // without locks still records; recovery cannot lock it either, so it
+        // never touches the folder.
         lock = open(candidate.appendingPathComponent(Self.lockName).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
-            if lock >= 0 { close(lock) }
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: candidate.appendingPathComponent(Self.lockName).path])
+        if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            let error = errno
+            close(lock)
+            lock = -1
+            if error == EWOULDBLOCK { throw POSIXError(.EWOULDBLOCK) }
+            FileHandle.standardError.write(Data("recording lock unavailable (errno \(error)); this recording cannot be recovered after a crash\n".utf8))
         }
         roster = ParticipantRoster(audio_started_at: startedAt.timeIntervalSince1970)
         if let name = localSpeakerName, !sharedMicrophone {

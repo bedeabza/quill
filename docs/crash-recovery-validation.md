@@ -19,7 +19,9 @@
   delay when it plays an ADTS track, so transcript playback places `.aac`
   tracks that much after their offset.
 - **While recording.** The session holds an exclusive `flock` on
-  `.recording.lock` from creating its folder until stop. Every second it
+  `.recording.lock` from creating its folder until stop (on a volume without
+  locks it records unlocked and logs that the recording cannot be recovered;
+  recovery cannot lock such a folder either, so it never touches it). Every second it
   rebuilds what `meta.json` would say without `ended` and `duration_seconds`
   (tracks, offsets, gaps closed so far, title, local speaker name, shared
   microphone) and writes `meta.partial.json` atomically when that changed.
@@ -29,7 +31,8 @@
 - **At launch,** before the transcription queue rescans, `RecordingRecovery`
   looks at each folder in the recordings root with `meta.partial.json` and no
   `meta.json`, and skips any whose lock another process holds (the kernel
-  drops the lock of a process that died). For the rest:
+  drops the lock of a process that died), and checks again under the lock
+  that the recording did not finish meanwhile. For the rest:
   - each listed track is opened; tracks with no readable audio are dropped,
     and a folder with none is left as it is;
   - `ended` is `audio_started_at` plus the latest track end (its offset plus
@@ -40,8 +43,8 @@
   - `recovered` holds the time and a note; `participants.json` gets the
     recording's `audio_started_at`, as a clean stop does;
   - `meta.json` is written, `meta.partial.json` removed, and one notification
-    says the recording was recovered. The queue then transcribes it like a
-    clean stop: with ElevenLabs selected that is one upload at that launch of
+    says the recording was recovered. It is queued like a clean stop (with
+    transcription off, the `on_stop` hook runs instead): with ElevenLabs selected that is one upload at that launch of
     the same audio a clean stop would have sent.
 - **Never changed:** the tracks themselves (no trimming, no re-encoding), and
   folders without `meta.partial.json`: recordings from before this change,

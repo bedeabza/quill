@@ -249,6 +249,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 FileHandle.standardError.write(Data("recovered unfinished recording \(dir.path)\n".utf8))
                 notifyUser(title: "quill — recording recovered", body: "\(dir.lastPathComponent): Quill stopped while recording. "
                     + (Config.transcriptionEnabled() ? "The audio up to that moment is queued for transcription." : "The audio up to that moment is kept."))
+                // As a clean stop: transcribed, or the on_stop hook when transcription is off.
+                await transcription.enqueue(dir)
             }
             await transcription.resumePending(root: root)
         }

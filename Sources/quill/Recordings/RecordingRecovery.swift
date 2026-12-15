@@ -38,6 +38,9 @@ enum RecordingRecovery {
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
         defer { flock(lock, LOCK_UN) }
+        // A recording that stopped since the first check finished itself.
+        guard !fm.fileExists(atPath: directory.appendingPathComponent("meta.json").path),
+              fm.fileExists(atPath: partial.path) else { return false }
 
         guard var meta = (try? JSONSerialization.jsonObject(with: Data(contentsOf: partial))) as? [String: Any],
               let files = meta["files"] as? [String: String], let zero = meta["audio_started_at"] as? Double,

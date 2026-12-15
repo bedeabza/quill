@@ -292,14 +292,15 @@ receives one prepared meeting recording and supplies one set of speaker IDs.
 Both tracks are AAC in ADTS `.aac` files, where every AAC frame (1024 samples)
 carries its own header, so a track cut off mid-recording reads back up to its
 last complete frame. If Quill stops without finishing a recording (a crash, a
-forced quit), the tracks keep everything but about the last tenth of a second.
+forced quit), the tracks keep everything but the encoder's last few frames
+(about 0.1 s at 48 kHz, up to about 0.25 s at 16 kHz).
 While recording, Quill keeps `meta.partial.json` up to date (start offsets,
 microphone gaps, meeting title) and holds a lock on `.recording.lock`. At the
 next launch, a folder with `meta.partial.json`, no `meta.json` and no recorder
 holding the lock is finished automatically: Quill writes `meta.json` from it,
 ending at the last audio in the tracks, with a `recovered` note and a microphone
-gap if the microphone track ends early. It then transcribes it like any other
-recording, so with ElevenLabs selected the recording is uploaded at that launch,
+gap if the microphone track ends early. It then queues it like a clean stop (or
+runs the `on_stop` hook when transcription is off), so with ElevenLabs selected the recording is uploaded at that launch,
 the same audio a clean stop would have sent. A notification says it was
 recovered. The tracks are not changed or trimmed: a recording that ran on after
 its meeting keeps its quiet tail, which for automatic recordings the
@@ -307,7 +308,8 @@ long-silence safety net limits to about 10 minutes. Recordings made before 2026-
 packet table is written only on stop; one that crashed is not recovered and
 stays **Unfinished** (see `.issues/rca-005-zoom-host-ended-runaway-recording.md`).
 A kernel panic or power loss may lose more of the end than a crash, since
-recent writes may not have reached the disk.
+recent writes may not have reached the disk. On a volume without file locks
+Quill still records but cannot recover the recording after a crash.
 
 ADTS files do not record the encoder's 2112-frame start-up delay, so a decoded
 track begins with that much silence (44 ms at 48 kHz). The track start offsets
