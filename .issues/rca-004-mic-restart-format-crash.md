@@ -70,9 +70,10 @@ running had no `meta.json`.
   becomes `RecorderError.audioException`, also retried.
 - A started engine that delivers no buffer within 5 s is restarted.
 - A recording that starts while the input is not ready starts without the
-  microphone and retries, rather than failing.
-- Quill opened outside launchd while the login service runs the same app
-  starts the service with `launchctl kickstart` and exits, so launchd
+  microphone and retries, rather than failing. If the microphone never
+  attaches, `meta.json` lists only `system.caf`.
+- Quill opened outside launchd while the loaded login service runs the same
+  executable starts the service with `launchctl kickstart` and exits, so launchd
   supervises every copy (`tools/deploy-app.sh` inherits this through `open`).
 
 Not touched: `TranscriptPlayback` plays through `AVPlayer` and a composition,

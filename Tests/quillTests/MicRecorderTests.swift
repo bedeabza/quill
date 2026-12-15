@@ -86,4 +86,25 @@ final class MicRecorderTests: XCTestCase {
         XCTAssertFalse(Install.shouldHandOff(serviceName: nil, executable: "/repo/.build/Quill.app/Contents/MacOS/quill", agentProgram: app))
         XCTAssertFalse(Install.shouldHandOff(serviceName: nil, executable: app, agentProgram: nil))
     }
+
+    /// The loaded job's program, not the plist on disk, is what kickstart runs.
+    func testLoadedProgramIsReadFromLaunchctlPrint() {
+        let output = "gui/501/com.digimata.quill = {\n\tactive count = 1\n\tpath = /Users/me/Library/LaunchAgents/com.digimata.quill.plist\n"
+            + "\ttype = LaunchAgent\n\tstate = running\n\n\tprogram = /Users/me/Applications/Quill.app/Contents/MacOS/quill\n\targuments = {\n"
+        XCTAssertEqual(Install.loadedProgram(fromPrint: output), "/Users/me/Applications/Quill.app/Contents/MacOS/quill")
+        XCTAssertNil(Install.loadedProgram(fromPrint: "Bad request.\nCould not find service"))
+    }
+
+    /// A recording whose microphone never attached lists only the system
+    /// track, so transcription does not fail on a missing mic.caf.
+    func testMetaListsOnlyTracksThatExist() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("quill-session-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = try RecordingSession(root: root)
+        session.stop()
+        let meta = try JSONSerialization.jsonObject(with: Data(contentsOf: session.dir.appendingPathComponent("meta.json"))) as! [String: Any]
+        XCTAssertEqual(meta["files"] as? [String: String], ["system": "system.caf"])
+        XCTAssertEqual((meta["start_offset_ms"] as? [String: Int])?.keys.sorted(), ["system"])
+        XCTAssertEqual((meta["microphone_gaps"] as? [[String: Double]])?.count, 1)
+    }
 }

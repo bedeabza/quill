@@ -138,7 +138,8 @@ struct Run: ParsableCommand {
 
     @MainActor
     private func runMain() throws {
-        if Install.handOffToLaunchAgent() { return }
+        // A custom root is a terminal run the login service would not honour.
+        if out == nil, Install.handOffToLaunchAgent() { return }
         guard let runLock = try AppRunLock.acquire() else {
             print("Quill is already running.")
             return

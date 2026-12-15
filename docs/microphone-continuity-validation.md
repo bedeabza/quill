@@ -101,7 +101,7 @@ tapped a 2 ch 44.1 kHz client format against 1 ch 48 kHz hardware. AVFAudio
 raised `Failed to create tap due to format mismatch` and Quill aborted. Full
 evidence in `.issues/rca-004-mic-restart-format-crash.md`.
 
-- `swift test`: 277 tests, 11 skipped, 0 failures. `MicRecorderTests`:
+- `swift test`: 279 tests, 11 skipped, 0 failures. `MicRecorderTests`:
   - the incident's formats (hardware 1 ch 48 kHz, client 2 ch 44.1 kHz) are
     not ready for a raw tap, nor a rate-only or channel-only mismatch; matching
     formats are; voice processing accepts differing nonzero formats; 0 Hz on
@@ -113,8 +113,12 @@ evidence in `.issues/rca-004-mic-restart-format-crash.md`.
     exception into an `NSError` with its name and reason;
   - a real AVFAudio exception (a second tap on one mixer bus) inside
     `MicRecorder.catchingObjC` becomes `RecorderError.audioException`;
-  - the launch hand-off applies only to the login agent's own executable and
-    never to launchd's copy.
+  - the launch hand-off applies only when the job launchd has loaded (its
+    `program` in `launchctl print`, not the plist on disk) runs this same
+    executable, and never to launchd's copy; `quill run --out` never hands off;
+  - a session whose microphone never attached writes `meta.json` with only
+    `system.caf` in `files` and `start_offset_ms`, and one gap over the whole
+    recording.
 - Proved once: the same tests pass in an optimized build
   (`swift test -c release -Xswiftc -enable-testing --filter MicRecorderTests`),
   so the exception unwinds through optimized Swift frames to the catch.
@@ -123,7 +127,8 @@ evidence in `.issues/rca-004-mic-restart-format-crash.md`.
   check.
 - Deployed with `sh tools/deploy-app.sh`: `open` started the app, which
   handed itself to `com.digimata.quill`; `launchctl print` then shows the job
-  running under launchd.
+  running under launchd (`runs` went from 1 to 2, the running pid is the
+  job's) and the Quill window opens with the recordings list.
 
 ## Live checks (Dragos)
 

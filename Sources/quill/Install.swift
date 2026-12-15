@@ -47,21 +47,36 @@ struct Install: ParsableCommand {
     /// Only launchd relaunches Quill after a crash (`KeepAlive` with
     /// `SuccessfulExit` false), and only a Quill it started itself: one opened
     /// from Finder, `open` or a deploy runs outside it and stays down after a
-    /// crash (rca-004). When the login agent runs this same app, start it
-    /// through launchd and return true; the caller then exits. Called before
-    /// the run lock is taken, so the launchd copy never finds it held.
+    /// crash (rca-004). When the loaded login agent runs this same executable,
+    /// start it through launchd and return true; the caller then exits. Called
+    /// before the run lock is taken, so the launchd copy never finds it held.
     static func handOffToLaunchAgent() -> Bool {
         guard Bundle.main.bundleURL.pathExtension == "app",
-              let plist = NSDictionary(contentsOf: plistURL),
+              ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != label else { return false }
+        let service = "gui/\(getuid())/\(label)"
+        // The job launchd loaded, which can differ from the plist on disk
+        // until the next login.
+        let loaded = runLaunchctl(["print", service])
+        guard loaded.status == 0,
               shouldHandOff(serviceName: ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"],
                             executable: Bundle.main.executableURL?.path,
-                            agentProgram: (plist["ProgramArguments"] as? [String])?.first)
+                            agentProgram: loadedProgram(fromPrint: loaded.stdout))
         else { return false }
-        let result = runLaunchctl(["kickstart", "gui/\(getuid())/\(label)"])
+        let result = runLaunchctl(["kickstart", service])
         if result.status != 0 {
             FileHandle.standardError.write(Data("note: launchctl kickstart exited \(result.status); running outside launchd\n".utf8))
+            return false
         }
-        return result.status == 0
+        print("Quill started through the login service (\(label)).")
+        return true
+    }
+
+    /// The `program = …` line of `launchctl print`.
+    static func loadedProgram(fromPrint output: String) -> String? {
+        output.split(separator: "\n").lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("program = ") }
+            .map { String($0.dropFirst("program = ".count)) }
     }
 
     /// Not already launchd's copy, and the agent runs this executable (not
@@ -149,25 +164,27 @@ struct Install: ParsableCommand {
 
     private func uid() -> uid_t { getuid() }
 
-    private func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) { Self.runLaunchctl(args) }
+    private func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) {
+        let result = Self.runLaunchctl(args)
+        return (result.status, result.stderr)
+    }
 
-    private static func runLaunchctl(_ args: [String]) -> (status: Int32, stderr: String) {
+    private static func runLaunchctl(_ args: [String]) -> (status: Int32, stdout: String, stderr: String) {
         let task = Process()
         task.launchPath = "/bin/launchctl"
         task.arguments = args
-        let errPipe = Pipe()
+        let outPipe = Pipe(), errPipe = Pipe()
+        task.standardOutput = outPipe
         task.standardError = errPipe
-        task.standardOutput = Pipe()
         do {
             try task.run()
         } catch {
-            return (-1, "\(error)")
+            return (-1, "", "\(error)")
         }
+        // Read before waiting, so a long `print` cannot fill the pipe and block.
+        let out = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let err = errPipe.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
-        let err = String(
-            data: errPipe.fileHandleForReading.readDataToEndOfFile(),
-            encoding: .utf8
-        ) ?? ""
-        return (task.terminationStatus, err)
+        return (task.terminationStatus, String(decoding: out, as: UTF8.self), String(decoding: err, as: UTF8.self))
     }
 }

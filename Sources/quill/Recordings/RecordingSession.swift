@@ -87,7 +87,8 @@ final class RecordingSession {
     }
 
     /// Start both tracks. If the mic fails after the system tap started, the
-    /// tap is torn down so we never run half a session silently.
+    /// tap is torn down. An input still switching devices is the exception:
+    /// the mic starts late, and `microphone_gaps` records any time it missed.
     func start() throws {
         try system.start(writingTo: dir.appendingPathComponent("system.caf"))
         do {
@@ -116,17 +117,23 @@ final class RecordingSession {
             try? data.write(to: dir.appendingPathComponent("participants.json"), options: .atomic)
         }
 
+        // A mic that never attached (the input kept switching) wrote no file;
+        // list only tracks that exist, so transcription uses the system track.
+        let hasMic = FileManager.default.fileExists(atPath: dir.appendingPathComponent("mic.caf").path)
+        var files = ["system": "system.caf"]
+        var offsets = ["system": Int(systemStart.timeIntervalSince(earliest) * 1000)]
+        if hasMic {
+            files["mic"] = "mic.caf"
+            offsets["mic"] = Int(micStart.timeIntervalSince(earliest) * 1000)
+        }
         var meta: [String: Any] = [
             "started": iso.string(from: startedAt),
             "ended": iso.string(from: ended),
             "duration_seconds": Int(ended.timeIntervalSince(startedAt)),
             "audio_started_at": earliest.timeIntervalSince1970,
             "shared_microphone": sharedMicrophone,
-            "files": ["mic": "mic.caf", "system": "system.caf"],
-            "start_offset_ms": [
-                "mic": Int(micStart.timeIntervalSince(earliest) * 1000),
-                "system": Int(systemStart.timeIntervalSince(earliest) * 1000),
-            ],
+            "files": files,
+            "start_offset_ms": offsets,
         ]
         // On the meeting clock, like transcript timestamps. A mic that never
         // delivered audio missed the whole recording.

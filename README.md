@@ -76,8 +76,8 @@ Open Quill once and allow Notifications and Microphone when macOS asks. Enable
 audio permission is requested on the first recording. **Quill → Permissions**
 shows what is still missing. Only one recording app
 instance can run, whether opened from Finder, the terminal, or the login service.
-With the login service installed, Quill opened from Finder or `open` hands
-itself to the service, which relaunches it if it crashes; quitting from the
+With the login service installed, Quill opened from Finder, `open` or `quill`
+in a terminal (without `--out`) hands itself to the service, which relaunches it if it crashes; quitting from the
 menu leaves it quit.
 
 Native notification diagnostics:
@@ -301,7 +301,8 @@ is never tapped: the restart is retried after 1, 2, then every 5 seconds, and
 a restart that delivers no audio within 5 seconds is restarted again. A
 recording that starts while the input is switching starts without the
 microphone and picks it up the same way; the microphone track then starts
-later, by its start offset in `meta.json`.
+later, by its start offset in `meta.json`. If it never attaches, `meta.json`
+lists only `system.caf`.
 `microphone_gaps` in `meta.json` lists every stretch the microphone missed, in
 seconds on the transcript clock (`[]` when none), including an early stop when
 capture could not restart; each transcription writes them to `transcribe.log`.
