@@ -116,6 +116,7 @@ actor MeetingScanner {
     private var zoomVideos: [String: [AXUIElement]] = [:]
     private let zoomDetector = ZoomWindowSpeakerDetector()
     private var zoomScores: [String: [String: Double]] = [:]
+    private var zoomEndWindows: [String: MeetingEvidence.ZoomEndWindows] = [:]
 
     func zoomBorderScores() -> [String: [String: Double]] { zoomScores }
     func zoomCaptureStatus() async -> String { await zoomDetector.diagnostic }
@@ -560,9 +561,13 @@ actor MeetingScanner {
                         result.observations[entry.meeting.id] = isEnded ? .ended : (state == .joined ? .present(entry.meeting) : .unknown)
                         continue
                     }
-                    let zoomEnded = !ended && entry.meeting.service == "Zoom" && MeetingEvidence.zoomEndScreen(
-                        callControls: leave, appTexts: windows.flatMap { $0.nodes.map(\.text) },
-                        callAudioRunning: { AppAudioActivity.isRunning(pid: app.pid, bundleID: app.bundleID) })
+                    var zoomEnded = false
+                    if entry.meeting.service == "Zoom" && !ended {
+                        let endWindows = Set(windows.filter { $0.nodes.contains { MeetingEvidence.isEndMessage($0.text) } }
+                            .map { Int(bitPattern: UInt(CFHash($0.element))) })
+                        zoomEnded = zoomEndWindows[entry.meeting.id, default: .init()].ended(endWindows: endWindows, callControls: leave,
+                            callAudioRunning: { AppAudioActivity.isRunning(pid: app.pid, bundleID: app.bundleID) })
+                    }
                     // Never infer end merely from a temporarily hidden Leave button.
                     result.observations[entry.meeting.id] = (ended || zoomEnded) && !leave && window.complete
                         ? .ended : (leave ? .present(entry.meeting) : .unknown)
@@ -648,6 +653,7 @@ actor MeetingScanner {
                 // Longer than the stop countdown; never prune uncertain meetings.
                 if now - (endedSince[id] ?? now) > 120 {
                     known.removeValue(forKey: id)
+                    zoomEndWindows.removeValue(forKey: id)
                     endedSince.removeValue(forKey: id)
                     endState.forget(id)
                     captionRequests.remove(id)

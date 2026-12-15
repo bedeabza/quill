@@ -844,6 +844,8 @@ usual 30-second countdown. When the host ends the meeting, Zoom can keep the
 emptied meeting window open behind a separate "The host ended this meeting"
 window. That end screen, in any Zoom window, starts the countdown once the
 meeting window shows no call controls and Zoom has released its call audio.
+An end window already showing while the call had controls (left from an
+earlier call) does not count.
 The labels of Zoom's share windows and its end window still need confirming
 live (see [docs/zoom-screen-sharing-validation.md](docs/zoom-screen-sharing-validation.md)
 and [docs/runaway-recording-validation.md](docs/runaway-recording-validation.md)).
@@ -860,14 +862,18 @@ available. Calls in other UI languages need matching accessible labels.
 A safety net catches a call that ends without Quill noticing. While
 recording, Quill measures the sound level of each track's audio buffers
 (levels only; nothing is analysed further, stored or uploaded); a buffer at
-about -45 dBFS or louder counts as sound. When no meeting has read as present
-for 10 minutes, and the two tracks together had fewer than 30 seconds of sound
-in those 10 minutes, an automatically started recording stops, and its stop
-notification says why. A Zoom meeting whose window is missing while Zoom still
-runs call audio counts as a live call, so a silent screen share is not
-stopped. A manually started recording, or one set to **Keep Recording After
+about -45 dBFS or louder counts as sound. When the recording's meeting has
+not read as present for 10 minutes, and the two tracks together had fewer than
+30 seconds of sound in those 10 minutes, an automatically started recording
+stops, and its stop notification says why. A Zoom meeting whose window is
+missing while Zoom still runs call audio counts as a live call, so a silent
+screen share is not stopped; a share joined with phone audio (Zoom runs no
+call audio) is uncertain, so 10 silent minutes in it do stop an automatic
+recording. A manually started recording, or one set to **Keep Recording After
 Meeting Ends**, is never stopped this way: Quill sends one "Still recording"
-notification per quiet stretch, also with meeting detection off. A recording
+notification per quiet stretch, also with meeting detection off. Kept
+recordings and recordings with detection off count those 10 minutes from
+their start, not from meeting reads. A recording
 stopped this way keeps its silent last 10 minutes; tracks are never trimmed.
 The net still needs live validation.
 

@@ -66,7 +66,8 @@ claimed CAF "needs no finalization pass".
 - "The host ended this meeting", "This meeting has been ended by host" and
   "…by the host" are end messages. For desktop Zoom, an end message in any Zoom
   window ends the meeting when the meeting window shows no call controls and
-  Zoom has released its call audio (`MeetingEvidence.zoomEndScreen`).
+  Zoom has released its call audio (`MeetingEvidence.ZoomEndWindows`); end
+  windows already listed while the call had controls are ignored.
 - A Zoom share window keeps a meeting present only while Zoom runs call audio;
   without it the read is uncertain (`MeetingEvidence.closedCallWindow`).
 - Safety net (`MeetingPolicy.checkSilence`, `SoundActivity`): when no meeting

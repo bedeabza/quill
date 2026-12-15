@@ -81,11 +81,17 @@ enum MeetingEvidence {
     }
 
     /// Zoom can keep its emptied meeting window open behind a separate end
-    /// window ("The host ended this meeting"). Such an end screen in any Zoom
-    /// window ends the meeting only while its window shows no call controls
-    /// and Zoom has released its call audio.
-    static func zoomEndScreen(callControls: Bool, appTexts: [String], callAudioRunning: () -> Bool) -> Bool {
-        !callControls && appTexts.contains(where: isEndMessage) && !callAudioRunning()
+    /// window ("The host ended this meeting"). Such an end window ends the
+    /// meeting only while its window shows no call controls and Zoom has
+    /// released its call audio. End windows already listed while the meeting
+    /// had call controls (left over from an earlier call) never count.
+    struct ZoomEndWindows {
+        private var seenLive: Set<Int> = []
+
+        mutating func ended(endWindows: Set<Int>, callControls: Bool, callAudioRunning: () -> Bool) -> Bool {
+            if callControls { seenLive.formUnion(endWindows); return false }
+            return !endWindows.subtracting(seenLive).isEmpty && !callAudioRunning()
+        }
     }
 
     static func meetCode(in text: String) -> String? {

@@ -8,7 +8,9 @@
   listed, an end message in any Zoom window (Zoom shows it in its own window)
   reads as **ended** when the meeting window shows no call controls and Zoom
   is not running call audio. The usual 30-second countdown follows. A live
-  call (call controls or call audio) never ends on a lingering end window.
+  call (call controls or call audio) never ends on a lingering end window, and
+  end windows already listed while the call had controls (left from an
+  earlier call) are ignored for that meeting.
 - **Zoom share windows need call audio.** For a Zoom meeting whose window is
   gone: another call window → present; a share window while Zoom runs call
   audio → present; a share window without call audio, or call audio without a
@@ -18,11 +20,14 @@
   mic or system buffer had an RMS of -45 dBFS or more (levels only; buffers
   are not kept). Every second while recording, `MeetingPolicy.checkSilence`
   looks at the last 10 minutes:
-  - it acts only when no meeting read as present for 10 minutes (counted from
-    the recording's start or the last present read) and the two tracks
+  - it acts only when the recording's meeting has not read as present for 10
+    minutes (counted from the recording's start or its last present read;
+    kept recordings and detection off count from the start only) and the two tracks
     together had fewer than 30 seconds with sound;
   - a recording meeting whose window is missing while Zoom runs call audio
-    counts as present (live call), so a silent screen share is never stopped;
+    counts as present (live call), so a silent screen share is never stopped.
+    A share joined with phone audio (no Zoom call audio) reads uncertain, so 10
+    silent minutes in it stop an automatic recording;
   - an automatic recording with automatic stop on stops. Its stop
     notification reads "No meeting and no sound for 10 minutes. Your recording
     is being prepared for transcription." The meeting stays dismissed, so an
@@ -47,11 +52,13 @@ crashed at 11:58.
 
 ## Validation
 
-- `swift test`: 286 tests, 11 skipped, 0 failures. New, in
+- `swift test`: 287 tests, 11 skipped, 0 failures. New, in
   `RunawayRecordingTests`:
   - `testZoomHostEndedScreenEndsTheMeetingOnceCallAudioIsReleased`: the
     phrasing is an end message; the end screen ends only without call controls
     and without call audio.
+  - `testLeftoverZoomEndWindowDoesNotEndALaterCall` (review finding): an end
+    window listed while the call had controls never ends it; a new one does.
   - `testAutomaticRecordingStopsAfterTenQuietMinutesWithoutAMeeting`: the
     incident's shape, present until 500 s, unknown after: no stop at 1099 s,
     stop at 1100 s with 29 audible seconds.

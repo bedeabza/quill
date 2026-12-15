@@ -10,12 +10,22 @@ final class RunawayRecordingTests: XCTestCase {
     func testZoomHostEndedScreenEndsTheMeetingOnceCallAudioIsReleased() {
         XCTAssertTrue(MeetingEvidence.isEndMessage("The host ended this meeting"))
         XCTAssertTrue(MeetingEvidence.isEndMessage("This meeting has been ended by host"))
-        XCTAssertTrue(MeetingEvidence.zoomEndScreen(callControls: false, appTexts: ["Zoom", "The host ended this meeting", "OK"],
-                                                    callAudioRunning: { false }))
-        // A live call never ends on a lingering end window.
-        XCTAssertFalse(MeetingEvidence.zoomEndScreen(callControls: true, appTexts: ["The host ended this meeting"], callAudioRunning: { false }))
-        XCTAssertFalse(MeetingEvidence.zoomEndScreen(callControls: false, appTexts: ["The host ended this meeting"], callAudioRunning: { true }))
-        XCTAssertFalse(MeetingEvidence.zoomEndScreen(callControls: false, appTexts: ["Zoom Meeting", "Mute"], callAudioRunning: { false }))
+        var call = MeetingEvidence.ZoomEndWindows()
+        XCTAssertFalse(call.ended(endWindows: [], callControls: true, callAudioRunning: { true }))
+        // A live call never ends on an end window: not with controls, not with call audio.
+        XCTAssertFalse(call.ended(endWindows: [7], callControls: true, callAudioRunning: { false }))
+        XCTAssertFalse(call.ended(endWindows: [8], callControls: false, callAudioRunning: { true }))
+        XCTAssertFalse(call.ended(endWindows: [], callControls: false, callAudioRunning: { false }))
+        XCTAssertTrue(call.ended(endWindows: [8], callControls: false, callAudioRunning: { false }))
+    }
+
+    // Review finding: an end window left over from an earlier call, already
+    // listed while this call had controls, must not end it.
+    func testLeftoverZoomEndWindowDoesNotEndALaterCall() {
+        var call = MeetingEvidence.ZoomEndWindows()
+        XCTAssertFalse(call.ended(endWindows: [1095826], callControls: true, callAudioRunning: { true }))
+        XCTAssertFalse(call.ended(endWindows: [1095826], callControls: false, callAudioRunning: { false }))
+        XCTAssertTrue(call.ended(endWindows: [1095826, 1200000], callControls: false, callAudioRunning: { false }))
     }
 
     func testAutomaticRecordingStopsAfterTenQuietMinutesWithoutAMeeting() {
